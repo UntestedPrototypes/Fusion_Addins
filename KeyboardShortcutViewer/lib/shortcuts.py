@@ -87,18 +87,22 @@ def pretty_id(command_id):
     return name[:1].upper() + name[1:]
 
 
-def load_shortcuts(name_lookup=None):
-    """List of shortcut rows, sorted by command name.
+def read_hotkeys(path):
+    """The raw hot key list of an options file (what Fusion itself stores)."""
+    data = _read_hotkey_json(path)
+    return data.get("hotkeys", []) if data else []
+
+
+def rows_from_hotkeys(hotkeys, name_lookup=None):
+    """Display rows for a raw hot key list, sorted by command name, one row per
+    command and key (Fusion repeats a command once per workspace context).
 
     name_lookup(command_id) -> display name or ''. Each row:
     {command, id, argument, sequence, text, mods, key, custom}.
     """
-    path = find_options_file()
-    if not path:
-        return [], None
-    data = _read_hotkey_json(path)
     rows = []
-    for entry in data.get("hotkeys", []):
+    seen = set()
+    for entry in hotkeys:
         sequence = entry.get("hotkey_sequence")
         if not sequence:
             continue
@@ -110,6 +114,10 @@ def load_shortcuts(name_lookup=None):
             if argument:
                 # 'ViewVisualStyleShadedWithEdgesHL' -> 'Shaded With Edges HL'
                 name = "{}: {}".format(name, pretty_id(argument.replace("ViewVisualStyle", "")))
+            ident = (name, sequence)
+            if ident in seen:
+                continue
+            seen.add(ident)
             rows.append({
                 "command": name,
                 "id": command_id,
@@ -120,14 +128,46 @@ def load_shortcuts(name_lookup=None):
                 "key": key,
                 "custom": not cmd.get("isDefault", True),
             })
-    # Fusion lists a command once per workspace context; show it once
-    seen = set()
-    unique = []
-    for row in rows:
-        ident = (row["command"], row["sequence"])
-        if ident not in seen:
-            seen.add(ident)
-            unique.append(row)
-    rows = unique
     rows.sort(key=lambda r: (r["command"].lower(), r["text"]))
-    return rows, path
+    return rows
+
+
+def load_shortcuts(name_lookup=None):
+    """(rows, path) for the shortcuts Fusion has saved, or ([], None)."""
+    path = find_options_file()
+    if not path:
+        return [], None
+    return rows_from_hotkeys(read_hotkeys(path), name_lookup), path
+
+
+ROW_FIELDS = ("command", "id", "argument", "sequence")
+
+
+def clean_rows(rows):
+    """Rows from a config file, reduced to the fields the viewer uses."""
+    out = []
+    for r in rows:
+        if not isinstance(r, dict) or not r.get("sequence") or not r.get("command"):
+            continue
+        row = {f: str(r.get(f, "")) for f in ROW_FIELDS}
+        mods, key = split_sequence(row["sequence"])
+        row["key"] = key
+        row["text"] = pretty_sequence(mods, key)
+        row["mods"] = [m for m in MODIFIER_ORDER if m in mods]
+        row["custom"] = bool(r.get("custom"))
+        out.append(row)
+    return out
+
+
+def compare(current, other):
+    """Rows of both lists with 'diff' set: '' when in both, 'file' when only in
+    `other` (the loaded config), 'fusion' when only in `current`."""
+    def ident(r):
+        return (r["command"], r["sequence"].lower())
+
+    cur_ids = {ident(r) for r in current}
+    other_ids = {ident(r) for r in other}
+    merged = [dict(r, diff="" if ident(r) in cur_ids else "file") for r in other]
+    merged += [dict(r, diff="fusion") for r in current if ident(r) not in other_ids]
+    merged.sort(key=lambda r: (r["command"].lower(), r["text"]))
+    return merged
