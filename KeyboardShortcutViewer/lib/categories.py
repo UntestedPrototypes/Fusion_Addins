@@ -22,7 +22,7 @@ RULES = (
     ("Selection", r"^select[A-Z]"),
     ("Sketch", r"^(Draw|Shape|Circle)|Sketch|^Offset$|^IntersectCmd$"),
     ("Assemble", r"^Joint"),
-    ("Modify", r"^Fusion(Fillet|Hole|PressPull|Move)|^Extrude$|^AppearanceCommand$|^ChangeParameter"),
+    ("Model", r"^Fusion(Fillet|Hole|PressPull|Move)|^Extrude$|^AppearanceCommand$|^ChangeParameter"),
     ("Inspect", r"^MeasureCommand$"),
     ("View", r"^(Show|Hide)(?!Electron).*(Browser|Toolbar|Cube|Guidance|Feed|Overlay|TextCommands)"
              r"|^Fit|^View|^MultiView|^SingleView|^Visual|^Visibility|^Facegroups|ColorCycling"

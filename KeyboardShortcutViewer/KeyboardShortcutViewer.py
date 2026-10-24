@@ -9,10 +9,11 @@ import traceback
 
 import adsk.core
 
-from .lib import categories, shortcuts
+from .lib import categories, commands, shortcuts
 
 importlib.reload(categories)
 importlib.reload(shortcuts)
+importlib.reload(commands)
 
 CMD_ID      = "KeyboardShortcutViewerCmd"
 CMD_NAME    = "Keyboard Shortcuts"
@@ -25,7 +26,7 @@ RESOURCES = os.path.join(ADDIN_DIR, "resources")
 HTML_URL  = os.path.join(ADDIN_DIR, "palette.html").replace("\\", "/")
 
 _handlers = []   # keeps event handlers alive while the add-in runs
-_loaded = None   # config file shown instead of the current shortcuts: {name, saved, rows}
+_loaded = None   # config file shown instead of the current shortcuts: {name, saved, rows, ids}
 CONFIG_FORMAT = "FusionKeyboardShortcutViewer/1"
 
 
@@ -77,6 +78,15 @@ def _send_shortcuts(palette):
         rows = shortcuts.compare(rows, _loaded["rows"])
         payload["loaded"] = {"name": _loaded["name"], "saved": _loaded["saved"]}
     payload["rows"] = rows
+    # commands with a toolbar button but no key (in the loaded config, if one is shown)
+    if _loaded:
+        assigned_ids = _loaded["ids"]
+    else:
+        assigned_ids = shortcuts.hotkey_ids(shortcuts.read_hotkeys(path)) if path else set()
+    try:
+        payload["unassigned"] = commands.unassigned(ui, assigned_ids)
+    except Exception:
+        payload["unassigned"] = []
     palette.sendInfoToHTML("data", json.dumps(payload))
 
 
@@ -119,8 +129,9 @@ def _load_config(ui):
     if not rows:
         ui.messageBox("{} holds no shortcuts.".format(os.path.basename(dlg.filename)))
         return False
+    ids = shortcuts.hotkey_ids(config.get("hotkeys") or []) | {r["id"] for r in rows}
     _loaded = {"name": os.path.splitext(os.path.basename(dlg.filename))[0],
-               "saved": str(config.get("saved", "")), "rows": rows}
+               "saved": str(config.get("saved", "")), "rows": rows, "ids": ids}
     return True
 
 
