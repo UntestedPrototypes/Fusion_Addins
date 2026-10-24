@@ -9,8 +9,9 @@ import traceback
 
 import adsk.core
 
-from .lib import shortcuts
+from .lib import categories, shortcuts
 
+importlib.reload(categories)
 importlib.reload(shortcuts)
 
 CMD_ID      = "KeyboardShortcutViewerCmd"
