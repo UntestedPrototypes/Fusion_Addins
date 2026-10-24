@@ -29,6 +29,17 @@ _loaded = None   # config file shown instead of the current shortcuts: {name, sa
 CONFIG_FORMAT = "FusionKeyboardShortcutViewer/1"
 
 
+def _addin_version():
+    """Version from the manifest, shown in the palette title so the running
+    build can be told apart after an update."""
+    try:
+        path = os.path.join(ADDIN_DIR, "KeyboardShortcutViewer.manifest")
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("version", "?")
+    except Exception:
+        return "?"
+
+
 def _name_lookup(ui):
     defs = ui.commandDefinitions
 
@@ -61,7 +72,7 @@ def _theme():
 def _send_shortcuts(palette):
     ui = adsk.core.Application.get().userInterface
     rows, path = shortcuts.load_shortcuts(_name_lookup(ui))
-    payload = {"theme": _theme(), "source": path or "", "loaded": None}
+    payload = {"version": _addin_version(), "theme": _theme(), "source": path or "", "loaded": None}
     if _loaded:
         rows = shortcuts.compare(rows, _loaded["rows"])
         payload["loaded"] = {"name": _loaded["name"], "saved": _loaded["saved"]}
@@ -142,7 +153,7 @@ class _ExecuteHandler(adsk.core.CommandEventHandler):
         try:
             palette = ui.palettes.itemById(PALETTE_ID)
             if not palette:
-                palette = ui.palettes.add(PALETTE_ID, CMD_NAME, HTML_URL,
+                palette = ui.palettes.add(PALETTE_ID, "{} v{}".format(CMD_NAME, _addin_version()), HTML_URL,
                                           True, True, True, 1100, 760, True)
                 palette.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateFloating
                 h = _HtmlEventHandler()

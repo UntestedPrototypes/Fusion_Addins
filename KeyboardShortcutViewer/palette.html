@@ -113,7 +113,7 @@
 </head>
 <body>
   <div class="toolbar">
-    <span class="title">Keyboard Shortcuts</span>
+    <span class="title" id="title">Keyboard Shortcuts</span>
     <button id="m-shift" data-mod="shift">Shift</button>
     <button id="m-ctrl" data-mod="ctrl">Ctrl</button>
     <button id="m-alt" data-mod="alt">Alt</button>
@@ -342,6 +342,7 @@ function fillCategories() {
 function setData(payload) {
   rows = payload.rows || [];
   fillCategories();
+  if (payload.version) document.getElementById("title").textContent = "Keyboard Shortcuts v" + payload.version;
   document.documentElement.setAttribute("data-theme", payload.theme || "device");
   var loaded = payload.loaded;
   var banner = document.getElementById("banner");
