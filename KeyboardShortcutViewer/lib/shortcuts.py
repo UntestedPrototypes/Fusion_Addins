@@ -95,6 +95,12 @@ def read_hotkeys(path):
     return data.get("hotkeys", []) if data else []
 
 
+def hotkey_ids(hotkeys):
+    """Ids of every command with a key. Not taken from the display rows, which
+    merge commands that share a name and key."""
+    return {cmd.get("command_id", "") for entry in hotkeys for cmd in entry.get("commands", [])}
+
+
 def rows_from_hotkeys(hotkeys, name_lookup=None):
     """Display rows for a raw hot key list, sorted by command name, one row per
     command and key (Fusion repeats a command once per workspace context).

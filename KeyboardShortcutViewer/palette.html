@@ -104,6 +104,8 @@
   .list-group { position: sticky; top: 0; padding: 4px 12px; background: var(--head); color: var(--accent-2);
                 font-weight: 600; border-bottom: 1px solid var(--line); }
   .list-group span { color: var(--dim); font-weight: 400; margin-left: 6px; }
+  .panel-hint { margin-left: 8px; font-size: 11px; color: var(--dim); }
+  .c-key.free { color: var(--dim); font-style: italic; }
   .c-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-key { width: 190px; flex: none; font-variant-numeric: tabular-nums; }
   .c-tag { width: 110px; flex: none; color: var(--accent-2); text-align: right; white-space: nowrap; }
@@ -130,7 +132,9 @@
     <div class="list-head">
       <input id="search" type="text" placeholder="Search commands or keys">
       <select id="show">
-        <option value="all">Show: All</option>
+        <option value="assigned">Show: Assigned</option>
+        <option value="unassigned">Show: Unassigned</option>
+        <option value="all">Show: All commands</option>
         <option value="custom">Show: Customized</option>
         <option value="diff" id="opt-diff" hidden>Show: Differences</option>
       </select>
@@ -167,6 +171,7 @@ var MODS = ["shift", "ctrl", "alt"];
 var MOD_LABEL = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win"};
 
 var rows = [];            // shortcut rows from Python
+var freeRows = [];        // commands with no shortcut
 var categoryOrder = [];
 var DIFF_TAG = {file: "Only in config", fusion: "Only in Fusion"};
 var layer = {};           // active modifiers, e.g. {ctrl: true}
@@ -264,18 +269,26 @@ function toggleMod(m) {
   updateKeyboard();
 }
 
+// The rows the Show mode works on
+function pool() {
+  var mode = document.getElementById("show").value;
+  if (mode === "unassigned") return freeRows;
+  if (mode === "all") return rows.concat(freeRows);
+  return rows;
+}
+
 function renderList() {
   var q = document.getElementById("search").value.trim().toLowerCase();
   var mode = document.getElementById("show").value;
   var body = document.getElementById("rows");
   body.textContent = "";
   var cat = document.getElementById("cat").value;
-  var shown = rows.filter(function (r) {
+  var shown = pool().filter(function (r) {
     if (cat && r.category !== cat) return false;
     if (mode === "custom" && !r.custom) return false;
     if (mode === "diff" && !r.diff) return false;
-    if (selectedKey && r.key !== selectedKey) return false;
-    if (q && (r.command + " " + r.text + " " + r.id).toLowerCase().indexOf(q) < 0) return false;
+    if (selectedKey && mode !== "unassigned" && r.key !== selectedKey) return false;
+    if (q && (r.command + " " + r.text + " " + r.id + " " + (r.panel || "")).toLowerCase().indexOf(q) < 0) return false;
     return true;
   });
   var grouped = document.getElementById("group").checked;
@@ -295,11 +308,14 @@ function renderList() {
       body.appendChild(head);
     }
     var row = el("div", "list-row" + (r.diff ? " d-" + r.diff : ""));
-    row.appendChild(el("span", "c-cmd", r.command));
-    row.appendChild(el("span", "c-key", r.text));
+    var cmd = el("span", "c-cmd", r.command);
+    if (r.panel) cmd.appendChild(el("span", "panel-hint", r.panel));
+    row.appendChild(cmd);
+    row.appendChild(el("span", "c-key" + (r.unassigned ? " free" : ""), r.unassigned ? "Unassigned" : r.text));
     row.appendChild(el("span", "c-tag", DIFF_TAG[r.diff] || (r.custom ? "Custom" : "")));
     row.title = r.id + (r.argument ? " (" + r.argument + ")" : "");
     row.addEventListener("click", function () {
+      if (r.unassigned) return;
       layer = {};
       r.mods.forEach(function (m) { layer[m] = true; });
       selectedKey = r.key;
@@ -308,8 +324,9 @@ function renderList() {
     });
     body.appendChild(row);
   });
-  if (!shown.length) body.appendChild(el("div", "empty", rows.length ? "No shortcuts match." : "No shortcuts loaded."));
-  document.getElementById("status").textContent = shown.length + " of " + rows.length + " shortcuts";
+  var total = pool().length;
+  if (!shown.length) body.appendChild(el("div", "empty", total ? "No commands match." : "No commands loaded."));
+  document.getElementById("status").textContent = shown.length + " of " + total + " commands";
 }
 
 function send(action) {
@@ -325,7 +342,7 @@ function fillCategories() {
   var sel = document.getElementById("cat");
   var keep = sel.value;
   var counts = {};
-  rows.forEach(function (r) { counts[r.category] = (counts[r.category] || 0) + 1; });
+  pool().forEach(function (r) { counts[r.category] = (counts[r.category] || 0) + 1; });
   categoryOrder = Object.keys(counts).sort(function (a, b) { return a.localeCompare(b); });
   sel.textContent = "";
   var all = el("option", null, "All categories");
@@ -341,6 +358,7 @@ function fillCategories() {
 
 function setData(payload) {
   rows = payload.rows || [];
+  freeRows = payload.unassigned || [];
   fillCategories();
   if (payload.version) document.getElementById("title").textContent = "Keyboard Shortcuts v" + payload.version;
   document.documentElement.setAttribute("data-theme", payload.theme || "device");
@@ -355,7 +373,7 @@ function setData(payload) {
       + (loaded.saved ? " (saved " + loaded.saved.replace("T", " ") + ")" : "")
       + " \u2013 " + nDiff + " difference" + (nDiff === 1 ? "" : "s") + " from Fusion's current shortcuts";
   } else if (show.value === "diff") {
-    show.value = "all";
+    show.value = "assigned";
   }
   if (!rows.length) document.getElementById("status").textContent = "No shortcuts found";
   document.getElementById("refresh").title = payload.source ? "Reload from " + payload.source : "Reload";
@@ -384,7 +402,7 @@ document.getElementById("save").addEventListener("click", function () { send("sa
 document.getElementById("load").addEventListener("click", function () { send("load"); });
 document.getElementById("unload").addEventListener("click", function () { send("unload"); });
 document.getElementById("search").addEventListener("input", renderList);
-document.getElementById("show").addEventListener("change", renderList);
+document.getElementById("show").addEventListener("change", function () { fillCategories(); renderList(); });
 document.getElementById("cat").addEventListener("change", renderList);
 document.getElementById("group").addEventListener("change", renderList);
 
