@@ -7,6 +7,7 @@ These addons and guide were AI generated. It covers Three add-ins for Autodesk F
 | **Bodies Exporter** | Exports groups of components/bodies - per group as separate files (STEP, STL, 3MF, OBJ, IGES, SAT, or DXF flat patterns) or combined into one file (STEP, IGES, SAT) |
 | **Quick Bodies Exporter** | Exports the current selection straight away as separate files or one combined file, without groups |
 | **Quick Flat Pattern Exporter** | Quickly exports sheet-metal flat patterns from selected components to DXF (or the components to IGES, STEP, SAT) |
+| **Keyboard Shortcut Viewer** | Shows all assigned Fusion shortcuts on a visual keyboard (Shift/Ctrl/Alt layers) with a searchable command list underneath. |
 | **HoleToSlot** | Creates a slot from a hole perpendicular to a reference edge. Used to add tolerances. |
 | **Fusion360KinematicsExporter** | Exports assemblies as URDF file. |
 ---
