@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Keyboard Shortcuts</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #2b2b2b; --panel: #232323; --key: #3a3a3a; --key-hi: #4a4a4a;
+    --edge: #1a1a1a; --text: #eaeaea; --dim: #8d8d8d; --accent: #0696d7;
+    --accent-2: #f2a33a; --u: calc((100vw - 64px) / 18.5);
+  }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 13px;
+    display: flex; flex-direction: column; padding: 12px 20px 14px; gap: 10px;
+    user-select: none; overflow: hidden;
+  }
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .toolbar .title { font-size: 14px; font-weight: 600; margin-right: auto; }
+  button, select, input {
+    font: inherit; color: var(--text); background: var(--key);
+    border: 1px solid var(--edge); border-radius: 3px; padding: 4px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: var(--key-hi); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  input { user-select: text; width: 220px; }
+
+  .keyboard { display: flex; flex-direction: column; background: var(--panel);
+              padding: 12px; border-radius: 6px; }
+  .row { display: flex; height: calc(var(--u) * 0.85); }
+  .row.fn { margin-bottom: 8px; }
+  .gap, .cell { flex: none; }
+  .cell { padding: 2px; }
+  .key {
+    width: 100%; height: 100%; position: relative; cursor: pointer;
+    background: var(--key); border: 1px solid var(--edge); border-radius: 4px;
+    font-size: clamp(8px, calc(var(--u) * 0.2), 13px); color: var(--dim);
+    padding: 3px 5px; display: flex; align-items: flex-start; overflow: hidden;
+  }
+  .key:hover { border-color: #666; }
+  .key.assigned {
+    background: linear-gradient(135deg, var(--key) 52%, #6a6a6a 52%);
+    color: var(--text);
+  }
+  .key.assigned::after {
+    content: attr(data-count); position: absolute; right: 4px; bottom: 1px;
+    font-size: 10px; color: #fff;
+  }
+  .key.assigned[data-count="1"]::after { content: ""; }
+  .key.elsewhere::before {
+    content: ""; position: absolute; left: 4px; bottom: 4px; width: 4px; height: 4px;
+    border-radius: 50%; background: var(--dim);
+  }
+  .key.mod-on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .key.selected { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+  .key.match { background: linear-gradient(135deg, var(--key) 52%, var(--accent) 52%); color: #fff; }
+
+  .info { height: 18px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info b { color: var(--text); font-weight: 600; }
+
+  .list { flex: 1; min-height: 0; display: flex; flex-direction: column;
+          background: var(--panel); border-radius: 6px; overflow: hidden; }
+  .list-head, .list-row { display: flex; padding: 5px 12px; gap: 12px; }
+  .list-head { padding-right: 27px; }
+  .list-head { background: #1e1e1e; color: var(--dim); border-bottom: 1px solid var(--edge); }
+  .list-body { flex: 1; overflow-y: auto; scrollbar-gutter: stable; }
+  .list-row { cursor: pointer; border-bottom: 1px solid #2a2a2a; }
+  .list-row:hover { background: #2f2f2f; }
+  .list-row.active { background: #1d4a63; }
+  .c-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-key { width: 190px; flex: none; font-variant-numeric: tabular-nums; }
+  .c-tag { width: 70px; flex: none; color: var(--accent-2); text-align: right; }
+  .empty { padding: 24px; color: var(--dim); text-align: center; }
+  .status { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="title">Keyboard Shortcuts</span>
+    <button id="m-shift" data-mod="shift">Shift</button>
+    <button id="m-ctrl" data-mod="ctrl">Ctrl</button>
+    <button id="m-alt" data-mod="alt">Alt</button>
+    <button id="refresh" title="Reload the shortcuts saved by Fusion">Refresh</button>
+  </div>
+
+  <div class="keyboard" id="keyboard"></div>
+  <div class="info" id="info">Click Shift / Ctrl / Alt (or the modifier keys) to see their combinations. Click a key to list everything assigned to it.</div>
+
+  <div class="list">
+    <div class="list-head">
+      <input id="search" type="text" placeholder="Search commands or keys">
+      <select id="show">
+        <option value="all">Show: All</option>
+        <option value="custom">Show: Customized</option>
+      </select>
+      <span class="status" id="status" style="margin-left:auto;align-self:center"></span>
+    </div>
+    <div class="list-head"><span class="c-cmd">Command</span><span class="c-key">Keystroke</span><span class="c-tag"></span></div>
+    <div class="list-body" id="rows"></div>
+  </div>
+
+<script>
+// Key layout: [id, label, width in key units]; {gap: n} is empty space.
+var LAYOUT = [
+  [["escape","Esc",1],{gap:1},["f1","F1",1],["f2","F2",1],["f3","F3",1],["f4","F4",1],{gap:.5},
+   ["f5","F5",1],["f6","F6",1],["f7","F7",1],["f8","F8",1],{gap:.5},
+   ["f9","F9",1],["f10","F10",1],["f11","F11",1],["f12","F12",1],{gap:.5},
+   ["printscreen","PrtSc",1],["scrolllock","ScrLk",1],["pause","Pause",1]],
+  [["`","`",1],["1","1",1],["2","2",1],["3","3",1],["4","4",1],["5","5",1],["6","6",1],["7","7",1],
+   ["8","8",1],["9","9",1],["0","0",1],["-","-",1],["=","=",1],["backspace","Backspace",2],{gap:.5},
+   ["insert","Ins",1],["home","Home",1],["pageup","PgUp",1]],
+  [["tab","Tab",1.5],["q","Q",1],["w","W",1],["e","E",1],["r","R",1],["t","T",1],["y","Y",1],["u","U",1],
+   ["i","I",1],["o","O",1],["p","P",1],["[","[",1],["]","]",1],["\\","\\",1.5],{gap:.5},
+   ["delete","Del",1],["end","End",1],["pagedown","PgDn",1]],
+  [["capslock","Caps",1.75],["a","A",1],["s","S",1],["d","D",1],["f","F",1],["g","G",1],["h","H",1],["j","J",1],
+   ["k","K",1],["l","L",1],[";",";",1],["'","'",1],["return","Enter",2.25]],
+  [["shift","Shift",2.25],["z","Z",1],["x","X",1],["c","C",1],["v","V",1],["b","B",1],["n","N",1],["m","M",1],
+   [",",",",1],[".",".",1],["/","/",1],["shift","Shift",2.75],{gap:1.5},["up","↑",1]],
+  [["ctrl","Ctrl",1.25],["meta","Win",1.25],["alt","Alt",1.25],["space","Space",6.25],["alt","Alt",1.25],
+   ["meta","Win",1.25],["menu","Menu",1.25],["ctrl","Ctrl",1.25],{gap:.5},
+   ["left","←",1],["down","↓",1],["right","→",1]]
+];
+var MODS = ["shift", "ctrl", "alt"];
+var MOD_LABEL = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win"};
+
+var rows = [];            // shortcut rows from Python
+var layer = {};           // active modifiers, e.g. {ctrl: true}
+var selectedKey = null;   // key id the list is filtered to
+var keyEls = [];          // [{el, id}]
+
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function buildKeyboard() {
+  var kb = document.getElementById("keyboard");
+  kb.textContent = "";
+  keyEls = [];
+  LAYOUT.forEach(function (row, i) {
+    var r = el("div", "row" + (i === 0 ? " fn" : ""));
+    row.forEach(function (k) {
+      if (!Array.isArray(k)) {
+        var g = el("div", "gap");
+        g.style.width = "calc(var(--u) * " + k.gap + ")";
+        r.appendChild(g);
+        return;
+      }
+      var cell = el("div", "cell");
+      cell.style.width = "calc(var(--u) * " + k[2] + ")";
+      var key = el("div", "key", k[1]);
+      cell.appendChild(key);
+      key.addEventListener("click", function () { onKeyClick(k[0]); });
+      key.addEventListener("mouseenter", function () { showInfo(k[0]); });
+      key.addEventListener("mouseleave", function () { showInfo(null); });
+      r.appendChild(cell);
+      keyEls.push({el: key, id: k[0]});
+    });
+    kb.appendChild(r);
+  });
+}
+
+function layerMods() {
+  return MODS.filter(function (m) { return layer[m]; });
+}
+
+function sameMods(a, b) {
+  return a.length === b.length && a.every(function (m) { return b.indexOf(m) >= 0; });
+}
+
+function inLayer(r) { return sameMods(r.mods, layerMods()); }
+
+function updateKeyboard() {
+  var active = layerMods();
+  var inLay = {}, anywhere = {}, selRows = {};
+  rows.forEach(function (r) {
+    anywhere[r.key] = true;
+    if (inLayer(r)) inLay[r.key] = (inLay[r.key] || 0) + 1;
+  });
+  keyEls.forEach(function (k) {
+    var isMod = MODS.indexOf(k.id) >= 0 || k.id === "meta";
+    var cnt = inLay[k.id] || 0;
+    k.el.className = "key";
+    k.el.removeAttribute("data-count");
+    if (isMod && layer[k.id]) k.el.classList.add("mod-on");
+    else if (cnt) { k.el.classList.add("assigned"); k.el.setAttribute("data-count", cnt); }
+    else if (anywhere[k.id] && !isMod) k.el.classList.add("elsewhere");
+    if (k.id === selectedKey) k.el.classList.add("selected");
+  });
+  MODS.forEach(function (m) {
+    document.getElementById("m-" + m).classList.toggle("on", !!layer[m]);
+  });
+}
+
+function showInfo(keyId) {
+  var info = document.getElementById("info");
+  if (!keyId) { info.textContent = ""; return; }
+  if (MODS.indexOf(keyId) >= 0) { info.textContent = "Click to toggle " + MOD_LABEL[keyId] + " combinations"; return; }
+  var hits = rows.filter(function (r) { return r.key === keyId && inLayer(r); });
+  info.textContent = "";
+  var label = layerMods().map(function (m) { return MOD_LABEL[m]; }).concat([keyId.toUpperCase()]).join(" + ");
+  info.appendChild(el("b", null, label));
+  info.appendChild(document.createTextNode(hits.length
+    ? ":  " + hits.map(function (r) { return r.command; }).join("  |  ")
+    : ":  not assigned"));
+}
+
+function onKeyClick(id) {
+  if (MODS.indexOf(id) >= 0) { toggleMod(id); return; }
+  selectedKey = (selectedKey === id) ? null : id;
+  updateKeyboard();
+  renderList();
+}
+
+function toggleMod(m) {
+  layer[m] = !layer[m];
+  updateKeyboard();
+}
+
+function renderList() {
+  var q = document.getElementById("search").value.trim().toLowerCase();
+  var customOnly = document.getElementById("show").value === "custom";
+  var body = document.getElementById("rows");
+  body.textContent = "";
+  var shown = rows.filter(function (r) {
+    if (customOnly && !r.custom) return false;
+    if (selectedKey && r.key !== selectedKey) return false;
+    if (q && (r.command + " " + r.text + " " + r.id).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  shown.forEach(function (r) {
+    var row = el("div", "list-row");
+    row.appendChild(el("span", "c-cmd", r.command));
+    row.appendChild(el("span", "c-key", r.text));
+    row.appendChild(el("span", "c-tag", r.custom ? "Custom" : ""));
+    row.title = r.id + (r.argument ? " (" + r.argument + ")" : "");
+    row.addEventListener("click", function () {
+      layer = {};
+      r.mods.forEach(function (m) { layer[m] = true; });
+      selectedKey = r.key;
+      updateKeyboard();
+      renderList();
+    });
+    body.appendChild(row);
+  });
+  if (!shown.length) body.appendChild(el("div", "empty", rows.length ? "No shortcuts match." : "No shortcuts loaded."));
+  document.getElementById("status").textContent = shown.length + " of " + rows.length + " shortcuts";
+}
+
+function setData(payload) {
+  rows = payload.rows || [];
+  if (!rows.length) document.getElementById("status").textContent = "No shortcuts found";
+  document.getElementById("refresh").title = payload.source ? "Reload from " + payload.source : "Reload";
+  updateKeyboard();
+  renderList();
+}
+
+window.fusionJavaScriptHandler = {
+  handle: function (action, data) {
+    try {
+      if (action === "data") setData(JSON.parse(data));
+    } catch (e) {
+      document.getElementById("status").textContent = "Error: " + e;
+    }
+    return "OK";
+  }
+};
+
+function request() {
+  if (window.adsk && adsk.fusionSendData) adsk.fusionSendData("refresh", "");
+}
+
+MODS.forEach(function (m) {
+  document.getElementById("m-" + m).addEventListener("click", function () { toggleMod(m); });
+});
+document.getElementById("refresh").addEventListener("click", request);
+document.getElementById("search").addEventListener("input", renderList);
+document.getElementById("show").addEventListener("change", renderList);
+
+buildKeyboard();
+updateKeyboard();
+renderList();
+
+// Fusion injects `adsk` after the page loads: ask for the data once it exists.
+var tries = 0;
+(function waitForFusion() {
+  if (window.adsk && adsk.fusionSendData) { adsk.fusionSendData("ready", ""); return; }
+  if (++tries < 50) setTimeout(waitForFusion, 100);
+  else document.getElementById("status").textContent = "Not running inside Fusion";
+})();
+</script>
+</body>
+</html>

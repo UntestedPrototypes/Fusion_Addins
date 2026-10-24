@@ -1,0 +1,10 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "KeyboardShortcutViewerAddin",
+  "author": "UntestedPrototypes",
+  "description": { "": "Shows all assigned Fusion keyboard shortcuts on a visual keyboard with a searchable list underneath" },
+  "version": "1.0.0",
+  "runOnStartup": false,
+  "supportedOS": "windows"
+}
