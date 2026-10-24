@@ -11,6 +11,8 @@ import json
 import os
 import re
 
+from .categories import category_of
+
 OPTIONS_GLOB = os.path.join(os.environ.get("APPDATA", ""), "Autodesk",
                             "Neutron Platform", "Options", "*", "NGlobalOptions.xml")
 HOTKEY_RE = re.compile(r'<HotKeyJSONString[^>]*\sValue="([^"]*)"', re.S)
@@ -98,7 +100,7 @@ def rows_from_hotkeys(hotkeys, name_lookup=None):
     command and key (Fusion repeats a command once per workspace context).
 
     name_lookup(command_id) -> display name or ''. Each row:
-    {command, id, argument, sequence, text, mods, key, custom}.
+    {command, id, argument, sequence, text, mods, key, custom, category}.
     """
     rows = []
     seen = set()
@@ -127,6 +129,7 @@ def rows_from_hotkeys(hotkeys, name_lookup=None):
                 "mods": [m for m in MODIFIER_ORDER if m in mods],
                 "key": key,
                 "custom": not cmd.get("isDefault", True),
+                "category": category_of(command_id),
             })
     rows.sort(key=lambda r: (r["command"].lower(), r["text"]))
     return rows
@@ -155,6 +158,7 @@ def clean_rows(rows):
         row["text"] = pretty_sequence(mods, key)
         row["mods"] = [m for m in MODIFIER_ORDER if m in mods]
         row["custom"] = bool(r.get("custom"))
+        row["category"] = category_of(row["id"])
         out.append(row)
     return out
 

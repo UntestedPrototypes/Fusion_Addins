@@ -99,6 +99,11 @@
             background: var(--accent); color: var(--on-accent); }
   .banner.show { display: flex; }
   .banner span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .group-toggle { align-self: center; display: flex; align-items: center; gap: 4px; }
+  .group-toggle input { width: auto; }
+  .list-group { position: sticky; top: 0; padding: 4px 12px; background: var(--head); color: var(--accent-2);
+                font-weight: 600; border-bottom: 1px solid var(--line); }
+  .list-group span { color: var(--dim); font-weight: 400; margin-left: 6px; }
   .c-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-key { width: 190px; flex: none; font-variant-numeric: tabular-nums; }
   .c-tag { width: 110px; flex: none; color: var(--accent-2); text-align: right; white-space: nowrap; }
@@ -129,6 +134,8 @@
         <option value="custom">Show: Customized</option>
         <option value="diff" id="opt-diff" hidden>Show: Differences</option>
       </select>
+      <select id="cat"></select>
+      <label class="group-toggle"><input type="checkbox" id="group" checked> Group</label>
       <span class="status" id="status" style="margin-left:auto;align-self:center"></span>
     </div>
     <div class="list-head"><span class="c-cmd">Command</span><span class="c-key">Keystroke</span><span class="c-tag"></span></div>
@@ -160,6 +167,7 @@ var MODS = ["shift", "ctrl", "alt"];
 var MOD_LABEL = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win"};
 
 var rows = [];            // shortcut rows from Python
+var categoryOrder = [];
 var DIFF_TAG = {file: "Only in config", fusion: "Only in Fusion"};
 var layer = {};           // active modifiers, e.g. {ctrl: true}
 var selectedKey = null;   // key id the list is filtered to
@@ -261,14 +269,31 @@ function renderList() {
   var mode = document.getElementById("show").value;
   var body = document.getElementById("rows");
   body.textContent = "";
+  var cat = document.getElementById("cat").value;
   var shown = rows.filter(function (r) {
+    if (cat && r.category !== cat) return false;
     if (mode === "custom" && !r.custom) return false;
     if (mode === "diff" && !r.diff) return false;
     if (selectedKey && r.key !== selectedKey) return false;
     if (q && (r.command + " " + r.text + " " + r.id).toLowerCase().indexOf(q) < 0) return false;
     return true;
   });
+  var grouped = document.getElementById("group").checked;
+  if (grouped) {
+    shown = shown.slice().sort(function (a, b) {
+      return catRank(a.category) - catRank(b.category) || a.command.localeCompare(b.command);
+    });
+  }
+  var counts = {};
+  shown.forEach(function (r) { counts[r.category] = (counts[r.category] || 0) + 1; });
+  var lastCat = null;
   shown.forEach(function (r) {
+    if (grouped && r.category !== lastCat) {
+      lastCat = r.category;
+      var head = el("div", "list-group", r.category);
+      head.appendChild(el("span", null, String(counts[r.category])));
+      body.appendChild(head);
+    }
     var row = el("div", "list-row" + (r.diff ? " d-" + r.diff : ""));
     row.appendChild(el("span", "c-cmd", r.command));
     row.appendChild(el("span", "c-key", r.text));
@@ -291,8 +316,32 @@ function send(action) {
   if (window.adsk && adsk.fusionSendData) adsk.fusionSendData(action, "");
 }
 
+function catRank(name) {
+  return name === "Other" ? 1e6 : categoryOrder.indexOf(name);
+}
+
+// Category filter: every category present, in the order of first appearance by size
+function fillCategories() {
+  var sel = document.getElementById("cat");
+  var keep = sel.value;
+  var counts = {};
+  rows.forEach(function (r) { counts[r.category] = (counts[r.category] || 0) + 1; });
+  categoryOrder = Object.keys(counts).sort(function (a, b) { return a.localeCompare(b); });
+  sel.textContent = "";
+  var all = el("option", null, "All categories");
+  all.value = "";
+  sel.appendChild(all);
+  categoryOrder.forEach(function (name) {
+    var o = el("option", null, name + " (" + counts[name] + ")");
+    o.value = name;
+    sel.appendChild(o);
+  });
+  sel.value = counts[keep] ? keep : "";
+}
+
 function setData(payload) {
   rows = payload.rows || [];
+  fillCategories();
   document.documentElement.setAttribute("data-theme", payload.theme || "device");
   var loaded = payload.loaded;
   var banner = document.getElementById("banner");
@@ -335,6 +384,8 @@ document.getElementById("load").addEventListener("click", function () { send("lo
 document.getElementById("unload").addEventListener("click", function () { send("unload"); });
 document.getElementById("search").addEventListener("input", renderList);
 document.getElementById("show").addEventListener("change", renderList);
+document.getElementById("cat").addEventListener("change", renderList);
+document.getElementById("group").addEventListener("change", renderList);
 
 buildKeyboard();
 updateKeyboard();
