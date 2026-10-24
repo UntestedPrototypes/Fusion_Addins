@@ -1,14 +1,39 @@
 <!DOCTYPE html>
-<html>
+<html data-theme="device">
 <head>
 <meta charset="utf-8">
 <title>Keyboard Shortcuts</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* Light is the default; Fusion's theme is applied as data-theme on the root element
+     ("device" follows the operating system, like Fusion's own Device theme). */
   :root {
+    --bg: #f3f3f3; --panel: #e2e2e2; --key: #fafafa; --key-hi: #ffffff;
+    --edge: #b4b4b4; --text: #2b2b2b; --dim: #6c6c6c; --accent: #0696d7;
+    --accent-2: #b45f00; --head: #d6d6d6; --line: #d0d0d0; --row-hover: #e8e8e8;
+    --assigned: #a6a6a6; --hover-edge: #808080; --on-accent: #ffffff;
+    --added: #23803a; --removed: #c0392b;
+    --u: calc((100vw - 64px) / 18.5);
+  }
+  :root[data-theme="dark"] {
     --bg: #2b2b2b; --panel: #232323; --key: #3a3a3a; --key-hi: #4a4a4a;
-    --edge: #1a1a1a; --text: #eaeaea; --dim: #8d8d8d; --accent: #0696d7;
-    --accent-2: #f2a33a; --u: calc((100vw - 64px) / 18.5);
+    --edge: #1a1a1a; --text: #eaeaea; --dim: #8d8d8d; --accent-2: #f2a33a;
+    --head: #1e1e1e; --line: #2a2a2a; --row-hover: #2f2f2f; --assigned: #6a6a6a;
+    --hover-edge: #666; --added: #5fbf70; --removed: #ef7b6c;
+  }
+  :root[data-theme="darkblue"] {
+    --bg: #2a3441; --panel: #212b36; --key: #36424f; --key-hi: #46556a;
+    --edge: #17202a; --text: #eaeef2; --dim: #8b9aab; --accent-2: #f2a33a;
+    --head: #1b242e; --line: #2b3745; --row-hover: #2f3b49; --assigned: #62758a;
+    --hover-edge: #62758a; --added: #5fbf70; --removed: #ef7b6c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="device"] {
+      --bg: #2b2b2b; --panel: #232323; --key: #3a3a3a; --key-hi: #4a4a4a;
+      --edge: #1a1a1a; --text: #eaeaea; --dim: #8d8d8d; --accent-2: #f2a33a;
+      --head: #1e1e1e; --line: #2a2a2a; --row-hover: #2f2f2f; --assigned: #6a6a6a;
+      --hover-edge: #666; --added: #5fbf70; --removed: #ef7b6c;
+    }
   }
   html, body { height: 100%; }
   body {
@@ -25,7 +50,7 @@
   }
   button { cursor: pointer; }
   button:hover { background: var(--key-hi); }
-  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   input { user-select: text; width: 220px; }
 
   .keyboard { display: flex; flex-direction: column; background: var(--panel);
@@ -40,24 +65,23 @@
     font-size: clamp(8px, calc(var(--u) * 0.2), 13px); color: var(--dim);
     padding: 3px 5px; display: flex; align-items: flex-start; overflow: hidden;
   }
-  .key:hover { border-color: #666; }
+  .key:hover { border-color: var(--hover-edge); }
   .key.assigned {
-    background: linear-gradient(135deg, var(--key) 52%, #6a6a6a 52%);
+    background: linear-gradient(135deg, var(--key) 52%, var(--assigned) 52%);
     color: var(--text);
   }
   .key.assigned::after {
     content: attr(data-count); position: absolute; right: 4px; bottom: 1px;
-    font-size: 10px; color: #fff;
+    font-size: 10px; color: var(--text);
   }
   .key.assigned[data-count="1"]::after { content: ""; }
   .key.elsewhere::before {
     content: ""; position: absolute; left: 4px; bottom: 4px; width: 4px; height: 4px;
     border-radius: 50%; background: var(--dim);
   }
-  .key.mod-on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .key.mod-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .key.selected { outline: 2px solid var(--accent-2); outline-offset: -2px; }
-  .key.match { background: linear-gradient(135deg, var(--key) 52%, var(--accent) 52%); color: #fff; }
-
+  
   .info { height: 18px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .info b { color: var(--text); font-weight: 600; }
 
@@ -65,14 +89,19 @@
           background: var(--panel); border-radius: 6px; overflow: hidden; }
   .list-head, .list-row { display: flex; padding: 5px 12px; gap: 12px; }
   .list-head { padding-right: 27px; }
-  .list-head { background: #1e1e1e; color: var(--dim); border-bottom: 1px solid var(--edge); }
+  .list-head { background: var(--head); color: var(--dim); border-bottom: 1px solid var(--edge); }
   .list-body { flex: 1; overflow-y: auto; scrollbar-gutter: stable; }
-  .list-row { cursor: pointer; border-bottom: 1px solid #2a2a2a; }
-  .list-row:hover { background: #2f2f2f; }
-  .list-row.active { background: #1d4a63; }
+  .list-row { cursor: pointer; border-bottom: 1px solid var(--line); }
+  .list-row:hover { background: var(--row-hover); }
+  .list-row.d-file .c-tag { color: var(--added); }
+  .list-row.d-fusion .c-tag { color: var(--removed); }
+  .banner { display: none; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 4px;
+            background: var(--accent); color: var(--on-accent); }
+  .banner.show { display: flex; }
+  .banner span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-key { width: 190px; flex: none; font-variant-numeric: tabular-nums; }
-  .c-tag { width: 70px; flex: none; color: var(--accent-2); text-align: right; }
+  .c-tag { width: 110px; flex: none; color: var(--accent-2); text-align: right; white-space: nowrap; }
   .empty { padding: 24px; color: var(--dim); text-align: center; }
   .status { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
@@ -83,10 +112,13 @@
     <button id="m-shift" data-mod="shift">Shift</button>
     <button id="m-ctrl" data-mod="ctrl">Ctrl</button>
     <button id="m-alt" data-mod="alt">Alt</button>
+    <button id="save" title="Save the current shortcuts to a config file">Save…</button>
+    <button id="load" title="Open a saved config and compare it with the current shortcuts">Load…</button>
     <button id="refresh" title="Reload the shortcuts saved by Fusion">Refresh</button>
   </div>
 
   <div class="keyboard" id="keyboard"></div>
+  <div class="banner" id="banner"><span id="banner-text"></span><button id="unload">Back to current</button></div>
   <div class="info" id="info">Click Shift / Ctrl / Alt (or the modifier keys) to see their combinations. Click a key to list everything assigned to it.</div>
 
   <div class="list">
@@ -95,6 +127,7 @@
       <select id="show">
         <option value="all">Show: All</option>
         <option value="custom">Show: Customized</option>
+        <option value="diff" id="opt-diff" hidden>Show: Differences</option>
       </select>
       <span class="status" id="status" style="margin-left:auto;align-self:center"></span>
     </div>
@@ -127,6 +160,7 @@ var MODS = ["shift", "ctrl", "alt"];
 var MOD_LABEL = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win"};
 
 var rows = [];            // shortcut rows from Python
+var DIFF_TAG = {file: "Only in config", fusion: "Only in Fusion"};
 var layer = {};           // active modifiers, e.g. {ctrl: true}
 var selectedKey = null;   // key id the list is filtered to
 var keyEls = [];          // [{el, id}]
@@ -224,20 +258,21 @@ function toggleMod(m) {
 
 function renderList() {
   var q = document.getElementById("search").value.trim().toLowerCase();
-  var customOnly = document.getElementById("show").value === "custom";
+  var mode = document.getElementById("show").value;
   var body = document.getElementById("rows");
   body.textContent = "";
   var shown = rows.filter(function (r) {
-    if (customOnly && !r.custom) return false;
+    if (mode === "custom" && !r.custom) return false;
+    if (mode === "diff" && !r.diff) return false;
     if (selectedKey && r.key !== selectedKey) return false;
     if (q && (r.command + " " + r.text + " " + r.id).toLowerCase().indexOf(q) < 0) return false;
     return true;
   });
   shown.forEach(function (r) {
-    var row = el("div", "list-row");
+    var row = el("div", "list-row" + (r.diff ? " d-" + r.diff : ""));
     row.appendChild(el("span", "c-cmd", r.command));
     row.appendChild(el("span", "c-key", r.text));
-    row.appendChild(el("span", "c-tag", r.custom ? "Custom" : ""));
+    row.appendChild(el("span", "c-tag", DIFF_TAG[r.diff] || (r.custom ? "Custom" : "")));
     row.title = r.id + (r.argument ? " (" + r.argument + ")" : "");
     row.addEventListener("click", function () {
       layer = {};
@@ -252,8 +287,26 @@ function renderList() {
   document.getElementById("status").textContent = shown.length + " of " + rows.length + " shortcuts";
 }
 
+function send(action) {
+  if (window.adsk && adsk.fusionSendData) adsk.fusionSendData(action, "");
+}
+
 function setData(payload) {
   rows = payload.rows || [];
+  document.documentElement.setAttribute("data-theme", payload.theme || "device");
+  var loaded = payload.loaded;
+  var banner = document.getElementById("banner");
+  banner.classList.toggle("show", !!loaded);
+  document.getElementById("opt-diff").hidden = !loaded;
+  var show = document.getElementById("show");
+  if (loaded) {
+    var nDiff = rows.filter(function (r) { return r.diff; }).length;
+    document.getElementById("banner-text").textContent = "Viewing config \u201c" + loaded.name + "\u201d"
+      + (loaded.saved ? " (saved " + loaded.saved.replace("T", " ") + ")" : "")
+      + " \u2013 " + nDiff + " difference" + (nDiff === 1 ? "" : "s") + " from Fusion's current shortcuts";
+  } else if (show.value === "diff") {
+    show.value = "all";
+  }
   if (!rows.length) document.getElementById("status").textContent = "No shortcuts found";
   document.getElementById("refresh").title = payload.source ? "Reload from " + payload.source : "Reload";
   updateKeyboard();
@@ -271,14 +324,15 @@ window.fusionJavaScriptHandler = {
   }
 };
 
-function request() {
-  if (window.adsk && adsk.fusionSendData) adsk.fusionSendData("refresh", "");
-}
+function request() { send("refresh"); }
 
 MODS.forEach(function (m) {
   document.getElementById("m-" + m).addEventListener("click", function () { toggleMod(m); });
 });
 document.getElementById("refresh").addEventListener("click", request);
+document.getElementById("save").addEventListener("click", function () { send("save"); });
+document.getElementById("load").addEventListener("click", function () { send("load"); });
+document.getElementById("unload").addEventListener("click", function () { send("unload"); });
 document.getElementById("search").addEventListener("input", renderList);
 document.getElementById("show").addEventListener("change", renderList);
 
