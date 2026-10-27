@@ -1,0 +1,10 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "BodyWeightAddin",
+  "author": "UntestedPrototypes",
+  "description": { "": "Gives selected bodies a specific weight by assigning each a custom physical material with the matching density" },
+  "version": "1.0.0",
+  "runOnStartup": false,
+  "supportedOS": "windows|mac"
+}
