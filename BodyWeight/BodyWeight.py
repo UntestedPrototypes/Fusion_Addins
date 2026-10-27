@@ -1,10 +1,11 @@
 """
-BodyWeight v1.0
+BodyWeight v1.1
 
-Gives each selected body a specific weight. Fusion has no mass override, so the
-add-in creates a custom physical material per body whose density equals
-target mass / body volume, and assigns it. The result is checked against
-Fusion's own mass and corrected if needed.
+Gives each selected body a specific weight as a timeline feature. Fusion has no
+mass override, so the feature assigns the body a custom physical material whose
+density equals target weight / body volume. Because it is a custom feature, it
+recomputes whenever the model upstream of it changes, keeping the weight.
+Edit the weight by editing the feature in the timeline.
 
 Button: Solid > Modify, right after Physical Material.
 """
@@ -13,10 +14,13 @@ import adsk.core, adsk.fusion, os, traceback
 _app      = None
 _ui       = None
 _handlers = []
+_editing  = None            # custom feature being edited
 
-CMD_ID   = 'BodyWeight_Cmd'
-CMD_NAME = 'Body Weight'
-CMD_DESC = 'Give selected bodies a specific weight by assigning a custom physical material.'
+CMD_ID      = 'BodyWeight_Cmd'
+CMD_NAME    = 'Body Weight'
+CMD_DESC    = 'Give selected bodies a specific weight (timeline feature that keeps the weight when the model changes).'
+EDIT_CMD_ID = 'BodyWeight_Edit_Cmd'
+FEATURE_ID  = 'BodyWeightFeature'
 
 PANEL_ID = 'SolidModifyPanel'
 AFTER_ID = 'PhysicalMaterialCommand'
@@ -25,6 +29,7 @@ AFTER_ID = 'PhysicalMaterialCommand'
 UNITS = {'g': 0.001, 'kg': 1.0, 'lb': 0.45359237, 'oz': 0.028349523125}
 
 ID_SEL, ID_WEIGHT, ID_UNIT = 'bw_sel', 'bw_weight', 'bw_unit'
+DEP_BODY, PARAM_WEIGHT = 'body', 'weight'
 
 
 # ---------------------------------------------------------------------------
@@ -54,25 +59,8 @@ def _source_material(body):
     return None
 
 
-def _apply(design, body, target_kg):
-    vol = body.physicalProperties.volume            # cm^3
-    if vol <= 0:
-        raise ValueError('body has no volume')
-    src = _source_material(body)
-    if src is None:
-        raise RuntimeError('no material with a density property to copy')
-
-    base = f'Custom {target_kg * 1000:g} g ({body.name})'
-    name, n = base, 1
-    while design.materials.itemByName(name):
-        n += 1
-        name = f'{base} {n}'
-    mat = design.materials.addByCopy(src, name)
-    prop = _density_prop(mat)
-    prop.value = target_kg / vol                    # kg/cm^3
-    body.material = mat
-
-    # Verify against Fusion's own mass and correct for any unit mismatch.
+def _fix_mass(body, prop, mat, target_kg):
+    """Verify against Fusion's own mass and correct for any unit mismatch."""
     mass = body.physicalProperties.mass
     if mass > 0 and abs(mass - target_kg) / target_kg > 1e-4:
         prop.value = prop.value * target_kg / mass
@@ -81,26 +69,97 @@ def _apply(design, body, target_kg):
     return mass
 
 
+def _apply(design, body, target_kg):
+    vol = body.physicalProperties.volume            # cm^3
+    if vol <= 0:
+        raise ValueError('body has no volume')
+    name = f'Custom {target_kg * 1000:g} g ({body.name})'
+
+    # Re-use this body's own custom material when it already has one.
+    cur = body.material
+    if cur and cur.name.startswith('Custom ') and design.materials.itemByName(cur.name):
+        prop = _density_prop(cur)
+        prop.value = target_kg / vol
+        if cur.name != name and not design.materials.itemByName(name):
+            cur.name = name
+        body.material = cur
+        return _fix_mass(body, prop, cur, target_kg)
+
+    src = _source_material(body)
+    if src is None:
+        raise RuntimeError('no material with a density property to copy')
+    base, n = name, 1
+    while design.materials.itemByName(name):
+        n += 1
+        name = f'{base} {n}'
+    mat = design.materials.addByCopy(src, name)
+    prop = _density_prop(mat)
+    prop.value = target_kg / vol                    # kg/cm^3
+    body.material = mat
+    return _fix_mass(body, prop, mat, target_kg)
+
+
 # ---------------------------------------------------------------------------
-# Command
+# Custom feature
 # ---------------------------------------------------------------------------
+class ComputeHandler(adsk.fusion.CustomFeatureEventHandler):
+    def __init__(self): super().__init__()
+    def notify(self, args):
+        try:
+            feat   = args.customFeature
+            design = adsk.fusion.Design.cast(_app.activeProduct)
+            body   = adsk.fusion.BRepBody.cast(feat.dependencies.itemById(DEP_BODY).entity)
+            kg     = feat.parameters.itemById(PARAM_WEIGHT).value
+            if body is not None:
+                _apply(design, body, kg)
+        except Exception:
+            _ui.messageBox('Body Weight recompute failed:\n' + traceback.format_exc())
+
+
+def _add_feature(design, body, target_kg):
+    body = body.nativeObject or body
+    comp = body.parentComponent
+    inp = comp.features.customFeatures.createInput(_definition)
+    inp.addDependency(DEP_BODY, body)
+    inp.addCustomParameter(PARAM_WEIGHT, 'Weight',
+                           adsk.core.ValueInput.createByReal(target_kg), 'kg', True)
+    comp.features.customFeatures.add(inp)
+    return _apply(design, body, target_kg)
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+def _read_weight(inputs):
+    unit = inputs.itemById(ID_UNIT).selectedItem.name
+    try:
+        weight = float(inputs.itemById(ID_WEIGHT).value.replace(',', '.'))
+    except ValueError:
+        _ui.messageBox('Enter the weight as a number.')
+        return None, unit
+    if weight <= 0:
+        _ui.messageBox('The weight must be greater than zero.')
+        return None, unit
+    return weight * UNITS[unit], unit
+
+
+def _weight_inputs(inputs, text, unit):
+    inputs.addStringValueInput(ID_WEIGHT, 'Weight', text)
+    dd = inputs.addDropDownCommandInput(
+        ID_UNIT, 'Unit', adsk.core.DropDownStyles.TextListDropDownStyle)
+    for u in UNITS:
+        dd.listItems.add(u, u == unit)
+
+
 class ExecuteHandler(adsk.core.CommandEventHandler):
     def __init__(self): super().__init__()
     def notify(self, args):
         try:
             inputs = args.command.commandInputs
+            target_kg, unit = _read_weight(inputs)
+            if target_kg is None:
+                return
             sel    = inputs.itemById(ID_SEL)
-            unit   = inputs.itemById(ID_UNIT).selectedItem.name
-            try:
-                weight = float(inputs.itemById(ID_WEIGHT).value.replace(',', '.'))
-            except ValueError:
-                _ui.messageBox('Enter the weight as a number.')
-                return
-            if weight <= 0:
-                _ui.messageBox('The weight must be greater than zero.')
-                return
-            target_kg = weight * UNITS[unit]
-
             design = adsk.fusion.Design.cast(_app.activeProduct)
             done, failed = [], []
             for i in range(sel.selectionCount):
@@ -108,7 +167,7 @@ class ExecuteHandler(adsk.core.CommandEventHandler):
                 if body is None:
                     continue
                 try:
-                    mass = _apply(design, body, target_kg)
+                    mass = _add_feature(design, body, target_kg)
                     done.append(f'{body.name}: {mass / UNITS[unit]:.4g} {unit}')
                 except Exception as e:
                     failed.append(f'{body.name}: {e}')
@@ -130,11 +189,7 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             sel = inputs.addSelectionInput(ID_SEL, 'Bodies', 'Select the bodies to weigh')
             sel.addSelectionFilter('Bodies')
             sel.setSelectionLimits(1, 0)
-            inputs.addStringValueInput(ID_WEIGHT, 'Weight', '100')
-            dd = inputs.addDropDownCommandInput(
-                ID_UNIT, 'Unit', adsk.core.DropDownStyles.TextListDropDownStyle)
-            for u in UNITS:
-                dd.listItems.add(u, u == 'g')
+            _weight_inputs(inputs, '100', 'g')
             h = ExecuteHandler()
             cmd.execute.add(h)
             _handlers.append(h)
@@ -142,22 +197,65 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             _ui.messageBox('Body Weight failed:\n' + traceback.format_exc())
 
 
+class EditExecuteHandler(adsk.core.CommandEventHandler):
+    def __init__(self): super().__init__()
+    def notify(self, args):
+        try:
+            target_kg, _ = _read_weight(args.command.commandInputs)
+            if target_kg is None or _editing is None:
+                return
+            _editing.parameters.itemById(PARAM_WEIGHT).value = target_kg   # recomputes
+        except Exception:
+            _ui.messageBox('Body Weight edit failed:\n' + traceback.format_exc())
+
+
+class EditCreatedHandler(adsk.core.CommandCreatedEventHandler):
+    def __init__(self): super().__init__()
+    def notify(self, args):
+        global _editing
+        try:
+            _editing = adsk.fusion.CustomFeature.cast(_ui.activeSelections.item(0).entity)
+            kg = _editing.parameters.itemById(PARAM_WEIGHT).value
+            cmd = args.command
+            _weight_inputs(cmd.commandInputs, f'{kg * 1000:g}', 'g')
+            h = EditExecuteHandler()
+            cmd.execute.add(h)
+            _handlers.append(h)
+        except Exception:
+            _ui.messageBox('Body Weight edit failed:\n' + traceback.format_exc())
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
+_definition = None
+
+
+def _button(defs, cid, name, desc, res, handler):
+    old = defs.itemById(cid)
+    if old: old.deleteMe()
+    d = defs.addButtonDefinition(cid, name, desc, res)
+    d.commandCreated.add(handler)
+    _handlers.append(handler)
+    return d
+
+
 def run(context):
-    global _app, _ui
+    global _app, _ui, _definition
     try:
         _app = adsk.core.Application.get()
         _ui  = _app.userInterface
         defs = _ui.commandDefinitions
-        old = defs.itemById(CMD_ID)
-        if old: old.deleteMe()
-        res = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resources')
-        d = defs.addButtonDefinition(CMD_ID, CMD_NAME, CMD_DESC, res)
-        h = CreatedHandler()
-        d.commandCreated.add(h)
-        _handlers.append(h)
+        res  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resources')
+
+        _definition = adsk.fusion.CustomFeatureDefinition.create(FEATURE_ID, CMD_NAME, res)
+        _definition.editCommandId = EDIT_CMD_ID
+        ch = ComputeHandler()
+        _definition.customFeatureCompute.add(ch)
+        _handlers.append(ch)
+
+        _button(defs, EDIT_CMD_ID, 'Edit Body Weight', CMD_DESC, res, EditCreatedHandler())
+        d = _button(defs, CMD_ID, CMD_NAME, CMD_DESC, res, CreatedHandler())
         panel = _ui.allToolbarPanels.itemById(PANEL_ID)
         if panel:
             panel.controls.addCommand(d, AFTER_ID, False)
@@ -171,8 +269,9 @@ def stop(context):
         if panel:
             c = panel.controls.itemById(CMD_ID)
             if c: c.deleteMe()
-        d = _ui.commandDefinitions.itemById(CMD_ID)
-        if d: d.deleteMe()
+        for cid in (CMD_ID, EDIT_CMD_ID):
+            d = _ui.commandDefinitions.itemById(cid)
+            if d: d.deleteMe()
         _handlers.clear()
     except Exception:
         pass

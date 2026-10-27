@@ -8,7 +8,7 @@ These addons and guide were AI generated. It covers Three add-ins for Autodesk F
 | **Quick Bodies Exporter** | Exports the current selection straight away as separate files or one combined file, without groups |
 | **Quick Flat Pattern Exporter** | Quickly exports sheet-metal flat patterns from selected components to DXF (or the components to IGES, STEP, SAT) |
 | **Keyboard Shortcut Viewer** | Shows all assigned Fusion shortcuts on a visual keyboard (Shift/Ctrl/Alt layers) with a searchable command list underneath. Follows the Fusion theme; lists unassigned commands; configs can be saved and loaded to compare. |
-| **Body Weight** | Gives selected bodies a specific weight (g, kg, lb, oz) by assigning each a custom physical material with the matching density. Button is in **Solid > Modify**, after Physical Material. |
+| **Body Weight** | Gives selected bodies a specific weight (g, kg, lb, oz) by assigning each a custom physical material with the matching density. Added as a timeline feature, so the weight is kept when the model changes; edit it from the timeline. Button is in **Solid > Modify**, after Physical Material. |
 | **HoleToSlot** | Creates a slot from a hole perpendicular to a reference edge. Used to add tolerances. |
 | **Fusion360KinematicsExporter** | Exports assemblies as URDF file. |
 ---
