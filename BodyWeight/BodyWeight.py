@@ -248,13 +248,15 @@ def run(context):
         defs = _ui.commandDefinitions
         res  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resources')
 
+        # The edit command must exist before the definition can reference it.
+        _button(defs, EDIT_CMD_ID, 'Edit Body Weight', CMD_DESC, res, EditCreatedHandler())
+
         _definition = adsk.fusion.CustomFeatureDefinition.create(FEATURE_ID, CMD_NAME, res)
         _definition.editCommandId = EDIT_CMD_ID
         ch = ComputeHandler()
         _definition.customFeatureCompute.add(ch)
         _handlers.append(ch)
 
-        _button(defs, EDIT_CMD_ID, 'Edit Body Weight', CMD_DESC, res, EditCreatedHandler())
         d = _button(defs, CMD_ID, CMD_NAME, CMD_DESC, res, CreatedHandler())
         panel = _ui.allToolbarPanels.itemById(PANEL_ID)
         if panel:
