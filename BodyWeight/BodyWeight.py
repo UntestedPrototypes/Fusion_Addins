@@ -1,7 +1,9 @@
 """
-BodyWeight v1.1
+BodyWeight v1.2
 
-Gives each selected body a specific weight as a timeline feature. Fusion has no
+Gives each selected body or component a specific weight as a timeline feature.
+For a component the weight is the total, shared over its bodies (and those of
+its sub-components) by volume, i.e. one uniform density. Fusion has no
 mass override, so the feature assigns the body a custom physical material whose
 density equals target weight / body volume. Because it is a custom feature, it
 recomputes whenever the model upstream of it changes, keeping the weight.
@@ -29,7 +31,8 @@ AFTER_ID = 'PhysicalMaterialCommand'
 UNITS = {'g': 0.001, 'kg': 1.0, 'lb': 0.45359237, 'oz': 0.028349523125}
 
 ID_SEL, ID_WEIGHT, ID_UNIT = 'bw_sel', 'bw_weight', 'bw_unit'
-DEP_BODY, PARAM_WEIGHT = 'body', 'weight'
+DEP_TARGET, PARAM_WEIGHT = 'target', 'weight'
+DEP_LEGACY = 'body'          # v1.1 features
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +102,28 @@ def _apply(design, body, target_kg):
     return _fix_mass(body, prop, mat, target_kg)
 
 
+def _bodies_of(occ):
+    """All bodies of a component occurrence, including sub-components."""
+    out = list(occ.bRepBodies)
+    for child in occ.childOccurrences:
+        out += _bodies_of(child)
+    return out
+
+
+def _apply_any(design, entity, target_kg):
+    """Apply a weight to a body, or to a component occurrence as a whole.
+    Returns the resulting total mass in kg."""
+    occ = adsk.fusion.Occurrence.cast(entity)
+    if occ is None:
+        return _apply(design, entity, target_kg)
+    bodies = [b for b in _bodies_of(occ) if b.physicalProperties.volume > 0]
+    total = sum(b.physicalProperties.volume for b in bodies)
+    if total <= 0:
+        raise ValueError('component has no solid bodies')
+    return sum(_apply(design, b, target_kg * b.physicalProperties.volume / total)
+               for b in bodies)
+
+
 # ---------------------------------------------------------------------------
 # Custom feature
 # ---------------------------------------------------------------------------
@@ -108,23 +133,29 @@ class ComputeHandler(adsk.fusion.CustomFeatureEventHandler):
         try:
             feat   = args.customFeature
             design = adsk.fusion.Design.cast(_app.activeProduct)
-            body   = adsk.fusion.BRepBody.cast(feat.dependencies.itemById(DEP_BODY).entity)
+            dep    = (feat.dependencies.itemById(DEP_TARGET)
+                      or feat.dependencies.itemById(DEP_LEGACY))
             kg     = feat.parameters.itemById(PARAM_WEIGHT).value
-            if body is not None:
-                _apply(design, body, kg)
+            if dep is not None and dep.entity is not None:
+                _apply_any(design, dep.entity, kg)
         except Exception:
             _ui.messageBox('Body Weight recompute failed:\n' + traceback.format_exc())
 
 
-def _add_feature(design, body, target_kg):
-    body = body.nativeObject or body
-    comp = body.parentComponent
+def _add_feature(design, entity, target_kg):
+    occ = adsk.fusion.Occurrence.cast(entity)
+    if occ is not None:
+        ctx  = occ.assemblyContext
+        comp = ctx.component if ctx else design.rootComponent
+    else:
+        entity = entity.nativeObject or entity
+        comp   = entity.parentComponent
     inp = comp.features.customFeatures.createInput(_definition)
-    inp.addDependency(DEP_BODY, body)
+    inp.addDependency(DEP_TARGET, entity)
     inp.addCustomParameter(PARAM_WEIGHT, 'Weight',
                            adsk.core.ValueInput.createByReal(target_kg), 'kg', True)
     comp.features.customFeatures.add(inp)
-    return _apply(design, body, target_kg)
+    return _apply_any(design, entity, target_kg)
 
 
 # ---------------------------------------------------------------------------
@@ -163,16 +194,15 @@ class ExecuteHandler(adsk.core.CommandEventHandler):
             design = adsk.fusion.Design.cast(_app.activeProduct)
             done, failed = [], []
             for i in range(sel.selectionCount):
-                body = adsk.fusion.BRepBody.cast(sel.selection(i).entity)
-                if body is None:
-                    continue
+                ent = sel.selection(i).entity
+                name = getattr(ent, 'name', 'item')
                 try:
-                    mass = _add_feature(design, body, target_kg)
-                    done.append(f'{body.name}: {mass / UNITS[unit]:.4g} {unit}')
+                    mass = _add_feature(design, ent, target_kg)
+                    done.append(f'{name}: {mass / UNITS[unit]:.4g} {unit}')
                 except Exception as e:
-                    failed.append(f'{body.name}: {e}')
+                    failed.append(f'{name}: {e}')
 
-            msg = f'Weight set on {len(done)} body(ies):\n' + '\n'.join(done)
+            msg = f'Weight set on {len(done)} item(s):\n' + '\n'.join(done)
             if failed:
                 msg += '\n\nFailed:\n' + '\n'.join(failed)
             _ui.messageBox(msg)
@@ -186,8 +216,10 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
         try:
             cmd    = args.command
             inputs = cmd.commandInputs
-            sel = inputs.addSelectionInput(ID_SEL, 'Bodies', 'Select the bodies to weigh')
+            sel = inputs.addSelectionInput(ID_SEL, 'Bodies / Components',
+                                       'Select bodies or components to weigh')
             sel.addSelectionFilter('Bodies')
+            sel.addSelectionFilter('Occurrences')
             sel.setSelectionLimits(1, 0)
             _weight_inputs(inputs, '100', 'g')
             h = ExecuteHandler()
