@@ -1,0 +1,35 @@
+{
+  "node_exe": "",
+  "server_js": "",
+  "affine_email": "",
+  "workspace_id": "",
+  "template_doc_id": "",
+  "part_tag": "Part",
+  "id_prefixes": [
+    "MECH-",
+    "ELEC-",
+    "FW-"
+  ],
+  "default_prefix": "MECH-",
+  "new_part_status": "Designed",
+  "page_width": "fullWidth",
+  "skip_autosaves": true,
+  "skip_untracked_documents": true,
+  "image_views": [
+    "iso",
+    "front",
+    "top",
+    "right"
+  ],
+  "view_width": 800,
+  "view_height": 600,
+  "view_gap": 24,
+  "max_shots_per_save": 20,
+  "call_timeout_s": 90,
+  "sync_timeout_s": 600,
+  "max_attempts": 10,
+  "confirm_changes": true,
+  "revision_change_pct": 10,
+  "sync_on_save": false,
+  "addin_template_doc_id": ""
+}

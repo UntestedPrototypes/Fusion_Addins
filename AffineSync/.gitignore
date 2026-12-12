@@ -1,0 +1,5 @@
+# Local settings and sync state (no credentials are ever stored here;
+# affine-mcp keeps those in ~/.config/affine-mcp/config)
+config.json
+data/
+__pycache__/

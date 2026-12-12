@@ -1,0 +1,302 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFFiNE parts list</title>
+<style>
+  :root {
+    --bg: #3c4150; --panel: #343846; --row: #3c4150; --row-alt: #383c4a; --hover: #475066;
+    --line: #2b2f3a; --text: #e6e8ee; --muted: #9aa1b2; --accent: #4f9ff0; --warn: #e8c547;
+    --menu: #2f3340; --removed: #7b8192;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 12px/1.4 "Segoe UI", Arial, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; padding: 8px 10px;
+    background: var(--panel); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  header select#project { min-width: 120px; max-width: 200px; }
+  footer { padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--line); }
+  header label { color: var(--muted); }
+  select, button { background: #2b2f3a; color: var(--text); border: 1px solid #555c6e;
+    border-radius: 3px; padding: 3px 8px; font: inherit; }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.primary { background: #2d5f93; border-color: #3b78b6; }
+  .spacer { flex: 1; }
+  #counts { color: var(--muted); }
+  #message { padding: 6px 10px; display: none; background: #4a3f22; color: #f3e3b0;
+    border-bottom: 1px solid var(--line); }
+  #message.error { background: #5a2b2b; color: #f6c9c9; }
+  main { flex: 1; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: normal;
+    text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); z-index: 1; }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  tr:nth-child(even) td { background: var(--row-alt); }
+  tr:hover td { background: var(--hover); }
+  td.name { cursor: pointer; }
+  .tw { display: inline-block; width: 14px; color: var(--muted); cursor: pointer; text-align: center; }
+  .ico { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px;
+    background: #c9ccd4; vertical-align: -1px; }
+  .ico.asm { background: linear-gradient(135deg, #c9ccd4 50%, #9aa1b2 50%); }
+  tr.off td { color: var(--removed); }
+  tr.off td.name span.n { text-decoration: line-through; }
+  .rev { color: #9fd49f; }
+  .new { color: var(--muted); font-style: italic; }
+  td.more { text-align: center; cursor: pointer; color: var(--muted); font-size: 15px; }
+  td.more:hover { color: var(--text); }
+  .menu { position: fixed; display: none; min-width: 210px; background: var(--menu);
+    border: 1px solid #555c6e; border-radius: 4px; padding: 4px 0; z-index: 10;
+    box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .menu div.i { padding: 5px 14px 5px 28px; cursor: pointer; position: relative; }
+  .menu div.i:hover { background: var(--hover); }
+  .menu div.i.dis { color: var(--removed); cursor: default; }
+  .menu div.i.dis:hover { background: none; }
+  .menu div.i.on::before { content: "\2713"; position: absolute; left: 10px; color: var(--accent); }
+  .menu .h { padding: 6px 14px 2px; color: var(--muted); font-size: 10px; letter-spacing: .05em; }
+  .menu hr { border: 0; border-top: 1px solid #555c6e; margin: 4px 0; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  td.type select { width: 100%; padding: 1px 2px; font-size: 11px; }
+  td.type select.need { border-color: #d9534f; color: #f2b8b5; }
+  td.type .fixed { color: var(--muted); }
+  td.type select.inh { color: var(--muted); font-style: italic; }
+  tr.top td { font-weight: 600; }
+  #counts .need { color: #f2b8b5; }
+  header label.chk { display: inline-flex; align-items: center; gap: 4px; color: var(--text); cursor: pointer; }
+  header label.chk input { margin: 0; }
+  tr.nobody td { color: var(--removed); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <label for="project">AFFiNE project</label>
+  <select id="project"></select>
+  <button id="refreshProjects" title="Read the &quot;Project: ...&quot; folders from AFFiNE again">&#8635; Projects</button>
+  <label class="chk" title="Assemblies with no body of their own aren't synced; their sub-components still are. A part set to Hide children always syncs.">
+    <input type="checkbox" id="skipEmpty"> Skip parts without a body</label>
+  <span class="spacer"></span>
+  <button id="reload" title="Read the design again">&#8635; Refresh</button>
+  <button id="sync" class="primary" title="Sync changed parts of this design to AFFiNE now">Sync now</button>
+</header>
+<div id="message"></div>
+<main>
+  <table>
+    <colgroup>
+      <col><col style="width:40px"><col style="width:70px"><col style="width:86px"><col style="width:76px"><col style="width:26px">
+    </colgroup>
+    <thead><tr>
+      <th>Part Name</th><th>Qty</th><th title="Required before a part is synced">Type</th><th>Part ID</th><th>AFFiNE</th><th></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="empty" class="empty" style="display:none"></div>
+</main>
+<footer><span id="counts"></span></footer>
+<div id="menu" class="menu"></div>
+
+<script>
+'use strict';
+let data = null;
+const collapsed = new Set();
+const $ = (id) => document.getElementById(id);
+
+function ready(cb) {
+  if (window.adsk && typeof adsk.fusionSendData === 'function') cb();
+  else setTimeout(() => ready(cb), 100);
+}
+
+function send(action, payload) {
+  return new Promise((resolve) => {
+    let r;
+    try { r = adsk.fusionSendData(action, JSON.stringify(payload || {})); }
+    catch (e) { resolve({ ok: false, error: String(e) }); return; }
+    Promise.resolve(r).then((txt) => {
+      try { resolve(JSON.parse(txt || '{}')); }
+      catch (e) { resolve({ ok: false, error: 'Bad answer from Fusion: ' + txt }); }
+    }, (e) => resolve({ ok: false, error: String(e) }));
+  });
+}
+
+window.fusionJavaScriptHandler = {
+  handle: function (action, payload) {
+    if (action === 'refresh') load();
+    return 'OK';
+  }
+};
+
+function message(text, isError) {
+  const m = $('message');
+  m.textContent = text || '';
+  m.className = isError ? 'error' : '';
+  m.style.display = text ? 'block' : 'none';
+}
+
+function load() {
+  return send('get').then(show);
+}
+
+function show(d) {
+  if (!d.ok) { message(d.error || 'Could not read the design.', true); return; }
+  data = d;
+  message(d.notice || '', !!d.warn);
+  const proj = $('project');
+  proj.innerHTML = '';
+  const none = new Option('(choose a project)', '');
+  proj.add(none);
+  (d.projects || []).forEach((p) => proj.add(new Option(p.name, p.id)));
+  proj.value = d.project ? d.project.id : '';
+  proj.disabled = !d.design;
+  $('skipEmpty').checked = d.skip_empty !== false;
+  $('skipEmpty').disabled = !d.design;
+  const c = d.counts || {};
+  $('counts').innerHTML = d.design
+    ? `${c.parts} part(s) sync` + (c.left_out ? `, ${c.left_out} left out` : '') +
+      (c.no_body ? `, ${c.no_body} without body` : '') +
+      (c.untyped ? `, <span class="need">${c.untyped} need a type</span>` : '')
+    : '';
+  $('sync').disabled = !d.design;
+  renderRows();
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function renderRows() {
+  const body = $('rows');
+  body.innerHTML = '';
+  const empty = $('empty');
+  if (!data || !data.design) {
+    empty.textContent = 'Open a design to see its parts.';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+  let hideBelow = null;
+  for (const r of data.rows) {
+    if (hideBelow !== null) {
+      if (r.depth > hideBelow) continue;
+      hideBelow = null;
+    }
+    if (collapsed.has(r.id)) hideBelow = r.depth;
+    const tr = document.createElement('tr');
+    const top = r.state === 'top';
+    const off = top || r.state === 'removed_here' || r.state === 'removed_all' || r.state === 'no_body';
+    if (top) tr.className = 'top';
+    else if (r.state === 'no_body') tr.className = 'nobody';
+    else if (off) tr.className = 'off';
+    const twisty = r.has_children
+      ? `<span class="tw" data-t="${esc(r.id)}">${collapsed.has(r.id) ? '&#9656;' : '&#9662;'}</span>`
+      : '<span class="tw"></span>';
+    const affine = off ? '' : (r.rev ? `<span class="rev">rev ${esc(r.rev)}</span>` : '<span class="new">not synced</span>');
+    const label = (p) => esc(p.replace(/-$/, ''));
+    let type = '';
+    const canSet = !top && r.state !== 'removed_here' && r.state !== 'removed_all';
+    if (!canSet) type = '';
+    else if (r.type_fixed) type = `<span class="fixed" title="Fixed by its Part ID">${label(r.type || '')}</span>`;
+    else type = `<select data-ty="${esc(r.id)}" class="${r.type || r.inherited ? (r.type ? '' : 'inh') : 'need'}" ` +
+      `title="MECH, ELEC or FW. Parts below inherit it unless they choose their own.">` +
+      `<option value=""${r.type ? '' : ' selected'}>${r.inherited ? label(r.inherited) + ' &#8601;' : '&mdash;'}</option>` +
+      (data.prefixes || []).map((p) => `<option value="${esc(p)}"${r.type === p ? ' selected' : ''}>${label(p)}</option>`).join('') +
+      '</select>';
+    tr.innerHTML =
+      `<td class="name" style="padding-left:${6 + r.depth * 16}px" title="${esc(r.name)}">${twisty}` +
+      `<span class="ico ${r.is_assembly ? 'asm' : ''}"></span><span class="n">${esc(r.name)}</span></td>` +
+      `<td>${r.qty}</td><td class="type">${type}</td><td>${off ? '' : esc(r.part_id || '')}</td><td>${affine}</td>` +
+      (top ? `<td data-m="${esc(r.id)}"></td>` : `<td class="more" data-m="${esc(r.id)}" title="Options">&#8942;</td>`);
+    body.appendChild(tr);
+  }
+}
+
+$('rows').addEventListener('click', (ev) => {
+  const t = ev.target.closest('[data-t]');
+  if (t) {
+    const id = t.getAttribute('data-t');
+    collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+    renderRows();
+    return;
+  }
+  const m = ev.target.closest('[data-m]');
+  if (m) { openMenu(m.getAttribute('data-m'), ev); return; }
+  const name = ev.target.closest('td.name');
+  if (name) {
+    const id = name.parentElement.querySelector('[data-m]').getAttribute('data-m');
+    send('select', { row: id });
+  }
+});
+
+// Right-click a row: same options as its menu button.
+$('rows').addEventListener('contextmenu', (ev) => {
+  const tr = ev.target.closest('tr');
+  const m = tr && tr.querySelector('[data-m]');
+  if (!m) return;
+  ev.preventDefault();
+  openMenu(m.getAttribute('data-m'), ev, true);
+});
+
+function openMenu(id, ev, atPointer) {
+  const r = data.rows.find((x) => x.id === id);
+  if (!r || r.state === 'top') return;          // the main assembly has no options
+  const menu = $('menu');
+  const g = r.global || 'none';
+  const item = (op, label, opts) => {
+    opts = opts || {};
+    return `<div class="i${opts.on ? ' on' : ''}${opts.dis ? ' dis' : ''}" data-op="${op}"` +
+      (opts.dis ? '' : ` data-row="${esc(id)}"`) + `>${label}</div>`;
+  };
+  let html = '';
+  html += item('remove_here', 'Remove from this parent', { dis: r.depth === 0 || r.state === 'removed_here' });
+  html += item('reset', 'Reset to CAD', { dis: r.state !== 'removed_here' });
+  html += '<hr><div class="h">GLOBAL OVERRIDES</div>';
+  html += item('none', 'None', { on: g === 'none' });
+  html += item('hide_children', 'Hide children', { on: g === 'hide_children', dis: !r.has_any_children });
+  html += item('remove_all', 'Remove from all', { on: g === 'remove_all' });
+  menu.innerHTML = html;
+  menu.style.display = 'block';
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  const x = atPointer ? ev.clientX + 2 : ev.clientX - w + 10;
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(ev.clientY + 6, window.innerHeight - h - 4)) + 'px';
+  ev.stopPropagation();
+}
+
+$('menu').addEventListener('click', (ev) => {
+  const it = ev.target.closest('[data-row]');
+  if (!it) return;
+  $('menu').style.display = 'none';
+  const op = it.getAttribute('data-op'), row = it.getAttribute('data-row');
+  const p = op.startsWith('type:')
+    ? send('type_below', { row: row, prefix: op.slice(5) })
+    : send('override', { row: row, op: op });
+  p.then(show);
+});
+
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('#menu')) $('menu').style.display = 'none';
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') $('menu').style.display = 'none'; });
+
+$('project').addEventListener('change', () => {
+  const id = $('project').value;
+  if (!id) { load(); return; }
+  send('set_project', { id: id }).then(show);
+});
+$('rows').addEventListener('change', (ev) => {
+  const sel = ev.target.closest('[data-ty]');
+  if (sel) send('set_type', { row: sel.getAttribute('data-ty'), prefix: sel.value }).then(show);
+});
+$('refreshProjects').addEventListener('click', () => {
+  message('Reading projects from AFFiNE...', false);
+  send('refresh_projects').then(show);
+});
+$('reload').addEventListener('click', load);
+$('skipEmpty').addEventListener('change', () => send('set_skip_empty', { on: $('skipEmpty').checked }).then(show));
+$('sync').addEventListener('click', () => send('sync').then(show));
+
+ready(load);
+</script>
+</body>
+</html>
