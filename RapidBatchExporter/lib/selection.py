@@ -31,3 +31,11 @@ def _add_body_type_inputs(inputs):
     grp_types.children.addBoolValueInput("chk_surface",    "Surface bodies",    True, "", False)
     grp_types.children.addBoolValueInput("chk_sheetmetal", "Sheet metal bodies", True, "", False)
     grp_types.children.addBoolValueInput("chk_visible_only", "Export only visible bodies", True, "", True)
+    once = grp_types.children.addBoolValueInput(
+        "chk_instances_once", "Export instances only once", True, "", False)
+    once.tooltip = "Separate output: one file per distinct body"
+    once.tooltipDescription = (
+        "On: a body used by several instances of a component is written once.\n"
+        "Off: every selected instance gets its own file (numbered _2, _3, ...).\n"
+        "Each configuration of a component always counts as its own body. "
+        "Combined output always keeps every instance in its place.")

@@ -45,7 +45,11 @@ def _run_export(inputs, design, specs):
     want_surf    = inputs.itemById("chk_surface").value
     want_sm      = inputs.itemById("chk_sheetmetal").value
     visible_only = inputs.itemById("chk_visible_only").value
+    once_input   = inputs.itemById("chk_instances_once")
+    once         = once_input.value if once_input else False
     inc_comp     = inputs.itemById("chk_compname").value
+    config_input = inputs.itemById("chk_config_name")
+    config_names = config_input.value if config_input else True
     recurse      = inputs.itemById("chk_recurse").value
     split_bodies = inputs.itemById("chk_split_bodies").value
     dxf_opts     = _dxf_options(inputs)
@@ -93,7 +97,7 @@ def _run_export(inputs, design, specs):
         else:
             plan, g_skipped = _plan_separate(
                 entities, want_solid, want_surf, want_sm, visible_only, recurse,
-                inc_comp, prefix, suffix)
+                inc_comp, prefix, suffix, once, config_names)
             skipped.extend("[{}] {}".format(group_name, s) for s in g_skipped)
             if not plan:
                 skipped.append("[{}] no bodies matched the filters".format(group_name))
