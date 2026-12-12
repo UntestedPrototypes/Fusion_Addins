@@ -14,6 +14,7 @@ from ..lib.export_runner import (SEPARATE, COMBINED, MODES, FORMAT_INFO, MODE_FO
 from ..lib.naming import _add_naming_inputs, _split_doc_name
 from ..lib.selection import _add_selection_inputs, _add_body_type_inputs
 from ..lib.step_post import _add_split_bodies_input
+from ..lib.naming import _add_config_name_input
 from ..lib.flat_pattern_export import _add_dxf_inputs, DXF_BOOL_IDS
 
 CMD_ID      = "ExportBodiesCmd"
@@ -24,7 +25,8 @@ CMD_RESOURCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
                              "resources", "bodies_exporter")
 
 STATE_BOOL_IDS   = ("chk_recurse", "chk_solid", "chk_surface", "chk_sheetmetal",
-                    "chk_visible_only", "chk_compname", "chk_split_bodies",
+                    "chk_visible_only", "chk_instances_once", "chk_compname", "chk_config_name",
+                    "chk_split_bodies",
                     "chk_filename_prefix", "chk_milestone_suffix") + DXF_BOOL_IDS
 STATE_STRING_IDS = ("prefix", "suffix")
 
@@ -129,6 +131,7 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             grp_export.children.addBoolValueInput(
                 "chk_compname", "Include component name in filename", True, "", False
             )
+            _add_config_name_input(grp_export.children)
             _add_split_bodies_input(grp_export)
 
             _add_dxf_inputs(inputs)

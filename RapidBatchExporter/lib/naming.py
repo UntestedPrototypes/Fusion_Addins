@@ -49,3 +49,15 @@ def _resolve_affixes(inputs):
     prefix = _safe_name(combined_prefix) if combined_prefix else ""
     suffix = _safe_name(combined_suffix) if combined_suffix else ""
     return prefix, suffix
+
+
+def _add_config_name_input(container):
+    """Checkbox next to "Include component name in filename"."""
+    chk = container.addBoolValueInput(
+        "chk_config_name", "Include configuration name in filename", True, "", True)
+    chk.tooltip = "Separate output: add the configuration to the file name"
+    chk.tooltipDescription = (
+        "Bodies of a configured component get the configuration's name, e.g. "
+        "leg_core_9.5mm for configuration \"V2 Leg Core (9.5mm)\". Not added again "
+        "when the component name in the file name already shows it.")
+    return chk
