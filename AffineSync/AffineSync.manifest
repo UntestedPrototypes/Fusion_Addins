@@ -1,0 +1,10 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "AffineSyncAddin",
+  "author": "UntestedPrototypes",
+  "description": { "": "Logs every saved version of tracked components as revisions on part pages in a self-hosted AFFiNE workspace" },
+  "version": "1.0.0",
+  "runOnStartup": true,
+  "supportedOS": "windows"
+}
