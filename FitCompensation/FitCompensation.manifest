@@ -1,0 +1,13 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "7c0e2b1e-5d0f-4a3c-9c55-2f1b6a8e4d10",
+  "author": "Untested Prototypes",
+  "description": {
+    "": "Fits and offsets for 3D printed parts (print direction) and laser-cut mating parts (kerf)"
+  },
+  "version": "0.1.0",
+  "runOnStartup": true,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

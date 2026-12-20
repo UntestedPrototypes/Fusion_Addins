@@ -13,6 +13,7 @@ These addons and guide were AI generated. It covers Three add-ins for Autodesk F
 | **Fusion360KinematicsExporter** | Exports assemblies as URDF file. |
 | **Fastener BOM** | Lists every fastener (screws, nuts, washers, inserts, standoffs, pins, retaining rings, rivets) and bearing in the design as a BOM: quantity per type, head type (socket, button, countersunk, hex, pan...) or nut style (hex, nyloc, flange, thin...), size, and which assemblies use them. Click a row to highlight those parts in the viewport. Saves it as CSV. Detection is a **name check only** (component name, not the shape; part numbers and descriptions only with the optional **Also search part numbers and descriptions (slow)**, because Fusion needs about 1 s per component to return them), so parts named like "Body1" are missed; the dialog warns about this and lists the keywords, standards and size patterns it checks under **What is checked**. It recognises Fusion library, McMaster and most imported parts; wrong or missed parts can be corrected in the dialog under **Correct detection**, and the corrections are saved in the design. Button is in **Utilities**. |
 | **AffineSync** | Logs every saved version of tracked components (and their sub-components) as revisions on part pages in a self-hosted AFFiNE workspace, with an isolated screenshot per revision. Windows only; needs Node.js and affine-mcp-server. Setup and test plan: [AffineSync/README.md](AffineSync/README.md). |
+| **Fit Compensation** | Offsets holes and faces of 3D printed parts for a press/slide/loose fit, corrected for each body's print direction (vertical/horizontal holes, walls, overhangs each get their own compensation) and optionally for the kerf of a laser-cut mating part. All values per side, driven by `fc_` user parameters. Added as one timeline feature; includes a calibration test part. Panel **Fit Compensation** on the Solid tab. **v0.1, not yet tested as an add-in.** Details and test plan: [FitCompensation/HANDOVER.md](FitCompensation/HANDOVER.md). |
 ---
 
 ## Requirements
@@ -124,9 +125,9 @@ Separate groups write one file for every selected instance: a component used thr
 
 ---
 
-## Using Quick Bodies Exporter
 **Exporting by an AI assistant or script:** while the add-in runs, scripts in Fusion can `import rapid_batch_exporter_api` to read and change these saved settings and to export without any dialog (existing files are overwritten). Settings changed in the dialog and through the API are the same: an AI uses whatever was saved last. Point the AI at [RapidBatchExporter/AI_USAGE.md](RapidBatchExporter/AI_USAGE.md).
 
+## Using Quick Bodies Exporter
 
 The quick way when you just want to export what is selected, without setting up groups.
 
