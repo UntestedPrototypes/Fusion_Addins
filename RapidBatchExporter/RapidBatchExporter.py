@@ -5,24 +5,29 @@ Commands live in commands/ (one module each), shared building blocks in lib/.
 import importlib
 import json
 import os
+import sys
 import traceback
 
 import adsk.core
 
 from .lib import (common, naming, selection, folders, step_post, doc_state,
                   temp_doc_export, export_separate, export_combined, flat_pattern_export,
-                  export_runner)
+                  export_runner, api)
 from .commands import export_bodies, quick_export, flat_pattern
 
 # Fusion keeps submodules cached when the add-in is stopped and started again,
 # so reload them (dependencies first) to pick up code changes without a restart.
 for _module in (common, naming, selection, folders, step_post, doc_state,
                 temp_doc_export, export_separate, export_combined, flat_pattern_export,
-                export_runner,
+                export_runner, api,
                 export_bodies, quick_export, flat_pattern):
     importlib.reload(_module)
 
 COMMANDS = (export_bodies, quick_export, flat_pattern)
+
+# Scripts and AI assistants in Fusion reach the exporter with
+# `import rapid_batch_exporter_api` while the add-in runs (see AI_USAGE.md)
+API_MODULE_NAME = "rapid_batch_exporter_api"
 
 
 def _addin_version():
@@ -67,6 +72,8 @@ def run(context):
             common._handlers.append(h)
             cmd_defs.append(cmd_def)
 
+        sys.modules[API_MODULE_NAME] = api
+
         missing = []
         for panel_id in PANEL_IDS:
             panel = ui.allToolbarPanels.itemById(panel_id)
@@ -92,6 +99,8 @@ def stop(context):
             for cmd_id in LEGACY_CMD_IDS:
                 _remove_command(ui_stop, cmd_id)
         common._handlers.clear()
+        if sys.modules.get(API_MODULE_NAME) is api:
+            del sys.modules[API_MODULE_NAME]
     except Exception:
         pass
 

@@ -39,6 +39,8 @@ _group_row_seq = [0]
 # the selection (done in validateInputs, where the API allows it)
 _editing = [None]
 _pending_load = []
+# Set once the saved state is in the dialog: only then may closing it save
+_loaded = [False]
 
 
 def _row_id(field, seq):
@@ -72,6 +74,9 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
         try:
             cmd    = args.command
             cmd.isRepeatable = False
+            # Closing keeps the groups and options (saved on close), so the
+            # button doesn't cancel anything
+            cmd.cancelButtonText = "Close"
             inputs = cmd.commandInputs
 
             _groups.clear()
@@ -138,7 +143,9 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
 
             _add_naming_inputs(inputs)
 
+            _loaded[0] = False
             _load_state(inputs)
+            _loaded[0] = True
             _update_dxf_visibility(inputs)
 
             h_exec = _ExecuteHandler()
@@ -237,6 +244,22 @@ def _update_dxf_visibility(inputs):
 
 class _DestroyHandler(adsk.core.CommandEventHandler):
     def notify(self, args):
+        # Closed without exporting (Cancel, Esc, another command): keep the
+        # groups and options anyway, so they are used next time - also by
+        # the scripting API. OK already saved them in execute.
+        try:
+            reasons = adsk.core.CommandTerminationReason
+            # Not when the document is closing: it is going away anyway
+            if _loaded[0] and args.terminationReason not in (
+                    reasons.CompletedTerminationReason,
+                    reasons.SessionEndingTerminationReason):
+                design = adsk.fusion.Design.cast(app.activeProduct)
+                if design:
+                    inputs = args.command.commandInputs
+                    _save_state(design, inputs, _group_specs(inputs))
+        except Exception:
+            pass  # saving on close must never get in the way
+        _loaded[0] = False
         _groups.clear()
         _editing[0] = None
         del _pending_load[:]

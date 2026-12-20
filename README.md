@@ -115,7 +115,7 @@ Separate groups write one file for every selected instance: a component used thr
 
 **Name every body in STEP (slicer friendly)** (on by default, STEP only): slicers such as Bambu Studio name parts after the STEP *component*, so the bodies of a multi-body component show up as "Component-SOLID-1", "-SOLID-2". With this option each body becomes its own part named after the body ("Component_Body" inside sub-components). Geometry and positions are unchanged.
 
-**Remembered settings:** when you click **OK**, the groups (with their Export tick, output, format and subfolder setting), filters, naming options and output folder are stored in the document. The next time you open the command in that document they are filled in again (save the document to keep them between sessions). Items that were deleted since are shown as "missing" in the group list. Groups saved by the older Combined Bodies Exporter load as Combined groups.
+**Remembered settings:** when you close the dialog - with **OK**, or with **Close** to keep changes without exporting - the groups (with their Export tick, output, format and subfolder setting), filters, naming options and output folder are stored in the document. The next time you open the command in that document they are filled in again (save the document to keep them between sessions). Items that were deleted since are shown as "missing" in the group list. Groups saved by the older Combined Bodies Exporter load as Combined groups.
 
 **Filename format:**
 
@@ -125,6 +125,8 @@ Separate groups write one file for every selected instance: a component used thr
 ---
 
 ## Using Quick Bodies Exporter
+**Exporting by an AI assistant or script:** while the add-in runs, scripts in Fusion can `import rapid_batch_exporter_api` to read and change these saved settings and to export without any dialog (existing files are overwritten). Settings changed in the dialog and through the API are the same: an AI uses whatever was saved last. Point the AI at [RapidBatchExporter/AI_USAGE.md](RapidBatchExporter/AI_USAGE.md).
+
 
 The quick way when you just want to export what is selected, without setting up groups.
 

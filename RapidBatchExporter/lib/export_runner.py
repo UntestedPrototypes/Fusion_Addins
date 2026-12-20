@@ -38,9 +38,18 @@ MODE_FORMATS = {
 DEFAULT_FORMAT = "STEP"
 
 
-def _run_export(inputs, design, specs):
+def _run_export(inputs, design, specs, folder=None, overwrite=None, interactive=True):
     """Export specs [(name, mode, format label, subfolder, entities)] using the
-    shared Body Types / Export Options / Naming Options inputs."""
+    shared Body Types / Export Options / Naming Options inputs (or anything
+    with the same itemById(id).value interface).
+
+    interactive: folder dialog, overwrite question, progress and summary
+    boxes as in the dialog. Otherwise nothing is shown: folder must be given,
+    existing files are replaced when overwrite is true (default) and kept
+    otherwise. Returns a result dict either way: ok, folder, exported
+    {group: [relative files]}, skipped, errors, cancelled."""
+    result = {"ok": False, "folder": folder or "", "exported": {}, "skipped": [],
+              "errors": [], "cancelled": False}
     want_solid   = inputs.itemById("chk_solid").value
     want_surf    = inputs.itemById("chk_surface").value
     want_sm      = inputs.itemById("chk_sheetmetal").value
@@ -113,8 +122,11 @@ def _run_export(inputs, design, specs):
                      "matched the selected filters."]
         if skipped:
             msg_parts.append("Skipped:\n" + "\n".join("  " + s for s in skipped))
-        ui.messageBox("\n\n".join(msg_parts))
-        return
+        result["skipped"] = skipped
+        result["errors"] = [msg_parts[0]]
+        if interactive:
+            ui.messageBox("\n\n".join(msg_parts))
+        return result
 
     # Keep every output path unique
     used = set()
@@ -126,9 +138,19 @@ def _run_export(inputs, design, specs):
         used.add((job["rel_dir"].lower(), (base + job["ext"]).lower()))
         job["base"] = base
 
-    folder = _pick_output_folder(_read_state(design).get("folder", ""))
+    if folder:
+        folder = os.path.abspath(folder)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except Exception as exc:
+            result["errors"] = ["Could not create folder {}: {}".format(folder, exc)]
+            return result
+    elif interactive:
+        folder = _pick_output_folder(_read_state(design).get("folder", ""))
     if not folder:
-        return
+        result["errors"] = ["No output folder given."]
+        return result
+    result["folder"] = folder
     try:
         _write_state(design, {"folder": folder})
     except Exception:
@@ -138,7 +160,11 @@ def _run_export(inputs, design, specs):
         job["path"] = os.path.join(folder, job["rel_dir"], job["base"] + job["ext"])
 
     conflicts = [j for j in jobs if os.path.exists(j["path"])]
-    overwrite = True
+    if not interactive or overwrite is not None:
+        overwrite = True if overwrite is None else bool(overwrite)
+        conflicts = []
+    else:
+        overwrite = True
     if conflicts:
         conflict_names = "\n".join(
             "  " + os.path.relpath(j["path"], folder) for j in conflicts[:40])
@@ -169,7 +195,8 @@ def _run_export(inputs, design, specs):
 
     progress = None
     try:
-        progress = ui.createProgressDialog()
+        if interactive:
+            progress = ui.createProgressDialog()
         if progress:
             progress.isCancelButtonShown = True
             progress.show("Exporting Bodies", "Preparing export...", 0, total, 0)
@@ -278,7 +305,12 @@ def _run_export(inputs, design, specs):
             len(skipped), "\n".join("  " + s for s in skipped)))
     if errors:
         parts.append("Errors:\n" + "\n".join("  " + e for e in errors))
-    ui.messageBox("\n\n".join(parts) or "Nothing exported.")
+    if interactive:
+        ui.messageBox("\n\n".join(parts) or "Nothing exported.")
+    result.update({"ok": bool(exported) and not errors and not cancelled,
+                   "exported": exported, "skipped": skipped, "errors": errors,
+                   "cancelled": cancelled})
+    return result
 
 
 def _prepare_temp_items(jobs, errors):
