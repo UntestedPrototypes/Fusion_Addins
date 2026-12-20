@@ -46,6 +46,7 @@ def reload_exporter_modules():
         'core.inertial_calc',
         'core.urdf_writer',
         'core.diagnostics',
+        'core.preflight',
     ]
     for mod_name in modules:
         if mod_name in sys.modules:
@@ -79,8 +80,94 @@ CMD_DESCRIPTION = 'Exports current assembly and sub-assemblies to a URDF model.'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 PANEL_ID = 'SolidScriptsAddinsPanel'
 
+GUIDE_PALETTE_ID = 'Fusion360URDFExporter_GuidePalette'
+GUIDE_HTML_PATH = os.path.join(ADDIN_DIR, 'guide', 'troubleshooting.html')
+
 # Persistent collection to prevent garbage collection of event handlers
 handlers = []
+
+# JSON of the most recent pre-flight result, sent to the troubleshooting guide window
+_latest_preflight_json = ''
+
+
+def _run_preflight_from_inputs(inputs):
+    """Run the pre-flight check using the current dialog selections and store the result."""
+    import core.preflight
+    app = adsk.core.Application.get()
+    design = adsk.fusion.Design.cast(app.activeProduct)
+    if not design:
+        return None
+
+    selected_root_occ = None
+    root_input = inputs.itemById('rootComponentSelect')
+    if root_input and root_input.selectionCount > 0:
+        selected_root_occ = root_input.selection(0).entity
+    selected_base_jo = None
+    base_input = inputs.itemById('baseOriginSelect')
+    if base_input and base_input.selectionCount > 0:
+        selected_base_jo = base_input.selection(0).entity
+    pattern_input = inputs.itemById('jointNamingPattern')
+    naming = pattern_input.value.strip() if pattern_input and pattern_input.value.strip() else DEFAULT_JOINT_NAMING_PATTERN
+
+    result = core.preflight.run_preflight(
+        design.rootComponent,
+        selected_root_occ=selected_root_occ,
+        selected_base_jo=selected_base_jo,
+        naming_pattern=naming
+    )
+    _store_preflight_result(result)
+    return result
+
+
+def _store_preflight_result(result):
+    global _latest_preflight_json
+    _latest_preflight_json = result.to_json()
+    _send_results_to_guide()
+
+
+def _send_results_to_guide():
+    try:
+        ui = adsk.core.Application.get().userInterface
+        palette = ui.palettes.itemById(GUIDE_PALETTE_ID)
+        if palette and _latest_preflight_json:
+            palette.sendInfoToHTML('issues', _latest_preflight_json)
+    except Exception:
+        pass
+
+
+class GuidePaletteHTMLHandler(adsk.core.HTMLEventHandler):
+    """Answers the guide page's 'ready' request with the latest pre-flight results."""
+    def __init__(self):
+        super().__init__()
+
+    def notify(self, args):
+        try:
+            html_args = adsk.core.HTMLEventArgs.cast(args)
+            if html_args.action == 'ready':
+                _send_results_to_guide()
+            html_args.returnData = 'OK'
+        except Exception:
+            pass
+
+
+def show_troubleshooting_guide():
+    """Open the troubleshooting guide in its own floating window (Fusion palette)."""
+    app = adsk.core.Application.get()
+    ui = app.userInterface
+    palette = ui.palettes.itemById(GUIDE_PALETTE_ID)
+    if palette is None:
+        palette = ui.palettes.add(
+            GUIDE_PALETTE_ID, 'URDF Export - Troubleshooting Guide', GUIDE_HTML_PATH,
+            True, True, True, 560, 720, True
+        )
+        palette.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateFloating
+        on_html = GuidePaletteHTMLHandler()
+        palette.incomingFromHTML.add(on_html)
+        handlers.append(on_html)
+    else:
+        palette.isVisible = True
+    _send_results_to_guide()
+    return palette
 
 
 class URDFCommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
@@ -187,6 +274,21 @@ class URDFCommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
             open_chk = inputs.addBoolValueInput('openExplorerOnFinish', 'Open in Explorer', True, '', True)
             open_chk.tooltip = 'Open Windows Explorer at the export folder after export completes'
 
+            # 8b. Pre-flight check results and troubleshooting guide
+            preflight_box = inputs.addTextBoxCommandInput(
+                'preflightResults', 'Pre-flight Check',
+                'Checking the assembly...', 8, True
+            )
+            preflight_box.isFullWidth = True
+            run_btn = inputs.addBoolValueInput('preflightRunBtn', ' ', False, '', False)
+            run_btn.text = 'Run Pre-flight Check'
+            run_btn.isFullWidth = False
+            run_btn.tooltip = 'Analyze the assembly with the current selections and list potential export issues'
+            guide_btn = inputs.addBoolValueInput('openGuideBtn', ' ', False, '', False)
+            guide_btn.text = 'Troubleshooting Guide...'
+            guide_btn.isFullWidth = False
+            guide_btn.tooltip = 'Open the troubleshooting guide in a separate window'
+
             # 9. Assembly & Modeling Guidelines (Collapsible Help Section)
             guide_grp = inputs.addGroupCommandInput('guidelinesGroup', 'Assembly & Modeling Guidelines (Help)')
             guide_grp.isExpanded = False
@@ -219,6 +321,15 @@ class URDFCommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
             guide_box = guide_grp.children.addTextBoxCommandInput('guidelinesText', '', guidelines_html, 18, True)
             guide_box.isFullWidth = True
 
+            # Run the pre-flight check right away so warnings are visible before exporting
+            try:
+                result = _run_preflight_from_inputs(inputs)
+                if result is not None:
+                    preflight_box.formattedText = result.to_html()
+            except Exception:
+                preflight_box.formattedText = 'Pre-flight check failed to run. See the Text Commands log.'
+                app.log(f'Pre-flight check failed:\n{traceback.format_exc()}')
+
         except:
             if HAS_ADSK:
                 app = adsk.core.Application.get()
@@ -250,6 +361,24 @@ class URDFCommandInputChangedHandler(adsk.core.InputChangedEventHandler):
                 if res == adsk.core.DialogResults.DialogOK:
                     if out_input:
                         out_input.value = folder_dlg.folder
+            elif changed_input.id == 'preflightRunBtn':
+                cmd_inputs = args.firingEvent.sender.commandInputs
+                box = cmd_inputs.itemById('preflightResults')
+                if box:
+                    box.formattedText = 'Checking the assembly...'
+                adsk.doEvents()
+                result = _run_preflight_from_inputs(cmd_inputs)
+                if box and result is not None:
+                    box.formattedText = result.to_html()
+            elif changed_input.id == 'openGuideBtn':
+                show_troubleshooting_guide()
+            elif changed_input.id in ('rootComponentSelect', 'baseOriginSelect'):
+                cmd_inputs = args.firingEvent.sender.commandInputs
+                box = cmd_inputs.itemById('preflightResults')
+                if box:
+                    box.formattedText = (
+                        '<i>Selection changed. Click <b>Run Pre-flight Check</b> to update the results.</i>'
+                    )
             elif changed_input.id == 'jointNamingPreset':
                 cmd_inputs = args.inputs
                 pattern_input = cmd_inputs.itemById('jointNamingPattern')
@@ -474,11 +603,38 @@ class URDFCommandExecuteHandler(adsk.core.CommandEventHandler):
             )
             links, joints = builder.build()
 
+            # Pre-flight issues from this exact pipeline run
+            preflight_result = None
+            try:
+                import core.preflight
+                issues = core.preflight.collect_issues(
+                    root, walker, analyzer, joint_infos, resolver, builder,
+                    selected_root_occ=selected_root_occ
+                )
+                preflight_result = core.preflight.PreflightResult(issues)
+                _store_preflight_result(preflight_result)
+            except Exception as e:
+                app.log(f"Warning: Pre-flight check failed: {e}")
+
+            if preflight_result is not None and preflight_result.has_errors:
+                progress.hide()
+                answer = ui.messageBox(
+                    preflight_result.to_text() + '\n\nExport anyway?',
+                    'URDF Pre-flight Check',
+                    adsk.core.MessageBoxButtonTypes.YesNoButtonType,
+                    adsk.core.MessageBoxIconTypes.WarningIconType
+                )
+                if answer != adsk.core.DialogResults.DialogYes:
+                    show_troubleshooting_guide()
+                    return
+                progress = ExportProgressDialog(ui, title=f"Exporting '{robot_name}' URDF")
+
             # Generate diagnostic report in the export directory
             try:
                 import core.diagnostics
                 core.diagnostics.generate_diagnostic_report(
-                    design, selected_root_occ, walker, resolver, analyzer, builder, pkg_dir
+                    design, selected_root_occ, walker, resolver, analyzer, builder, pkg_dir,
+                    preflight_result=preflight_result
                 )
             except Exception as e:
                 app.log(f"Warning: Failed to write diagnostic report: {e}")
@@ -614,7 +770,23 @@ class URDFCommandExecuteHandler(adsk.core.CommandEventHandler):
                 f"Inertia From: {'Visible bodies only' if inertia_visible_only else 'All bodies'}\n"
                 f"Output Location:\n{urdf_file_path}"
             )
-            ui.messageBox(summary_msg, "Export Succeeded")
+            has_findings = preflight_result is not None and (
+                preflight_result.count('error') + preflight_result.count('warning') > 0
+            )
+            if has_findings:
+                summary_msg += (
+                    f"\n\n{preflight_result.summary_line()}\n"
+                    "Open the Troubleshooting Guide to review them?"
+                )
+                answer = ui.messageBox(
+                    summary_msg, "Export Succeeded",
+                    adsk.core.MessageBoxButtonTypes.YesNoButtonType,
+                    adsk.core.MessageBoxIconTypes.WarningIconType
+                )
+                if answer == adsk.core.DialogResults.DialogYes:
+                    show_troubleshooting_guide()
+            else:
+                ui.messageBox(summary_msg, "Export Succeeded")
 
         except:
             if progress:
@@ -693,6 +865,11 @@ def stop(context):
         cmd_def = ui.commandDefinitions.itemById(CMD_ID)
         if cmd_def:
             cmd_def.deleteMe()
+
+        # Close the troubleshooting guide window
+        palette = ui.palettes.itemById(GUIDE_PALETTE_ID)
+        if palette:
+            palette.deleteMe()
 
         handlers.clear()
         app.log(f"Add-in '{CMD_NAME}' unloaded successfully.")

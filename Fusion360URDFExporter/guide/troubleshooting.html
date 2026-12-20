@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>URDF Export - Troubleshooting Guide</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d8dee4;
+    --panel: #f6f8fa; --accent: #0969da;
+    --err: #c0392b; --warn: #9a6700; --info: #2e6fb0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1f22; --fg: #e6e6e6; --muted: #a0a4a8; --line: #3a3d42;
+      --panel: #2a2c30; --accent: #6cb6ff;
+      --err: #ff7b72; --warn: #e3b341; --info: #79c0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 20px 40px; font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+         background: var(--bg); color: var(--fg); }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 13px; margin: 14px 0 4px; }
+  p, li { margin: 4px 0; }
+  ul, ol { padding-left: 20px; margin: 4px 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: Consolas, monospace; font-size: 12px; background: var(--panel);
+         padding: 0 4px; border-radius: 3px; }
+  .muted { color: var(--muted); }
+  .toc { columns: 2; column-gap: 24px; padding-left: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+           padding: 10px 12px; margin: 12px 0; }
+  .issue { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .issue:last-child { border-bottom: none; }
+  .sev { display: inline-block; min-width: 64px; font-weight: 600; font-size: 11px; }
+  .sev.error { color: var(--err); } .sev.warning { color: var(--warn); } .sev.info { color: var(--info); }
+  .items { margin: 2px 0 0 68px; color: var(--muted); font-size: 12px; }
+  .detail { margin-left: 68px; }
+  .fix { border-left: 3px solid var(--accent); padding-left: 10px; margin: 6px 0; }
+  section:target h2 { color: var(--accent); }
+</style>
+</head>
+<body>
+<h1>URDF Export: Troubleshooting Guide</h1>
+<p class="muted">Explains each pre-flight warning and how to fix it in the Fusion assembly.</p>
+
+<div class="panel" id="results">
+  <b>Results of the last pre-flight check</b>
+  <div id="results-body" class="muted">Run the pre-flight check in the Export URDF dialog to list issues here.</div>
+</div>
+
+<b>Contents</b>
+<ol class="toc">
+  <li><a href="#how-it-works">How the exporter reads your assembly</a></li>
+  <li><a href="#joint-origins">Joints are ignored</a></li>
+  <li><a href="#base-link">Base link problems</a></li>
+  <li><a href="#detached-subtrees">Sub-trees attached with fixed joints</a></li>
+  <li><a href="#unjointed-components">Components without joints</a></li>
+  <li><a href="#rigid-merging">Parts that move with a link</a></li>
+  <li><a href="#rigid-across-joint">Rigid joint across a moving joint</a></li>
+  <li><a href="#empty-links">Moving link has no bodies</a></li>
+  <li><a href="#omitted-components">Components missing from the URDF</a></li>
+  <li><a href="#joint-limits">Continuous instead of revolute</a></li>
+  <li><a href="#end-effectors">Extra fixed frames</a></li>
+  <li><a href="#broken-joints">Broken or suppressed joints</a></li>
+  <li><a href="#checklist">Modelling checklist</a></li>
+</ol>
+
+<section id="how-it-works">
+<h2>1. How the exporter reads your assembly</h2>
+<ol>
+  <li><b>Links.</b> Every component starts as its own link.</li>
+  <li><b>URDF joints.</b> Only joints made between <b>two Joint Origins</b> become URDF joints. The
+      component on the first side (<i>Component 1</i>) is the moving child. The second side is the parent.
+      Rigid joints between two Joint Origins become <code>fixed</code> joints.</li>
+  <li><b>Welding.</b> Rigid groups, and rigid joints made on faces, edges or points, weld parts into one
+      link. A part welded to the moving side of a joint moves with it.</li>
+  <li><b>One tree.</b> A URDF has exactly one root, <code>base_link</code>. Anything not connected to it
+      is attached with a fixed joint or welded to its parent, and the pre-flight check reports it.</li>
+</ol>
+</section>
+
+<section id="joint-origins">
+<h2>2. Joints are ignored</h2>
+<p><b>Warning:</b> <i>moving joint(s) are ignored (not made between two Joint Origins)</i>, or <i>No moving joints will be exported</i>.</p>
+<p>A revolute, slider or other moving joint built on faces, edges or sketch points has no stable frame,
+   so the exporter skips it.</p>
+<div class="fix">
+  <b>Fix</b>
+  <ol>
+    <li>Add a <b>Joint Origin</b> on each of the two components (Assemble &gt; Joint Origin).</li>
+    <li>Orient each one so the <b>blue Z axis</b> points along the rotation or sliding axis.</li>
+    <li>Edit the joint, or create a new one, picking the two Joint Origins as snap points.</li>
+  </ol>
+</div>
+</section>
+
+<section id="base-link">
+<h2>3. Base link problems</h2>
+<p><b>Note:</b> <i>No grounded component: base_link is the assembly root.</i> <b>Warning:</b> <i>base_link has no bodies.</i></p>
+<p>The exporter picks the base in this order:</p>
+<ol>
+  <li>the <b>Root Component</b> selected in the dialog;</li>
+  <li>the first <b>grounded</b> occurrence;</li>
+  <li>a component named <code>base</code> or <code>base_link</code>;</li>
+  <li>the assembly root itself, plus everything rigidly jointed to the root origin or to root Joint Origins.</li>
+</ol>
+<div class="fix">
+  <b>Fix</b>: ground the chassis component (right-click &gt; Ground), or select it as <i>Root Component</i>.
+  If you use the assembly root as base, rigidly joint the chassis parts to it.
+</div>
+<h3>Parts jointed to the root are not part of the selected base</h3>
+<p>With a Root Component selected, only that component and its children form <code>base_link</code>.
+   Parts rigidly jointed to the <i>assembly root</i> origin are not included.
+   Joint them to the base component instead.</p>
+</section>
+
+<section id="detached-subtrees">
+<h2>4. Sub-trees attached with fixed joints</h2>
+<p><b>Warning:</b> <i>sub-tree(s) were not connected to base_link and are attached with a fixed joint.</i></p>
+<p>A component drives a joint, for example a wheel module whose axle turns a hub, but nothing connects the
+   module itself to the base. A URDF can't have several roots, so the module is fixed to
+   <code>base_link</code> at its current position.</p>
+<p>The result is usually right geometrically, but the fixed joint is invented, so check it.</p>
+<div class="fix">
+  <b>Fix</b>: rigidly joint the static part of the module (axle, motor mount, housing) to the chassis or to
+  a root Joint Origin. For a separate fixed link instead of a weld, make it a rigid joint between two Joint
+  Origins.
+</div>
+</section>
+
+<section id="unjointed-components">
+<h2>5. Components without joints</h2>
+<p><b>Warning:</b> <i>component(s) have no joints and are welded to base_link.</i></p>
+<p>A component with no joints is welded to its nearest connected parent. Top-level components end up in
+   <code>base_link</code>. That's what you want for static parts such as covers, electronics and brackets.</p>
+<p>It's wrong when the part should move, for example a tire that isn't jointed to its hub: the tire then
+   stays still in the URDF while the hub turns.</p>
+<div class="fix">
+  <b>Fix</b>: rigidly joint each such part to what it is mounted on (for example tire to hub, battery to
+  frame), or put it in a rigid group with that part.
+</div>
+</section>
+
+<section id="rigid-merging">
+<h2>6. Parts that move with a link</h2>
+<p><b>Note:</b> <i>part(s) rigidly jointed to a moving link move with it.</i></p>
+<p>A rigid joint or rigid group connects the part to the moving side of a joint (for example a tire to a hub
+   cover plate), so the part is welded into the moving link. If that's not what you want, change the rigid
+   joint to target a static part.</p>
+<p>The same applies to rigid groups: if a rigid group contains the moving component of a joint, the whole
+   group moves with it.</p>
+</section>
+
+<section id="rigid-across-joint">
+<h2>7. Rigid joint across a moving joint</h2>
+<p><b>Warning:</b> <i>rigid joint(s) connect a moving link to a static part.</i></p>
+<p>A part on the moving side of a joint is also rigidly tied to a part that is already welded elsewhere
+   (usually the base). In Fusion that locks the mechanism. The exporter keeps the motion and ignores the
+   rigid joint, so the URDF can move where Fusion can't.</p>
+<div class="fix">
+  <b>Fix</b>: delete or suppress the conflicting rigid joint, or move it so both parts are on the same side of
+  the moving joint.
+</div>
+</section>
+
+<section id="empty-links">
+<h2>8. Moving link has no bodies</h2>
+<p><b>Warning:</b> <i>moving link(s) have no bodies.</i></p>
+<p>The moving side of the joint is a component without bodies, often an empty container or a sub-assembly
+   whose parts were welded elsewhere. The link has no mesh and zero mass, which breaks most simulators.</p>
+<div class="fix">
+  <b>Fix</b>: put the Joint Origin on the component that holds the geometry, or rigidly joint the moving
+  parts to the joint's child component.
+</div>
+</section>
+
+<section id="omitted-components">
+<h2>9. Components missing from the URDF</h2>
+<p><b>Warning:</b> <i>component(s) are not in the URDF.</i></p>
+<p>With a Root Component selected, top-level components outside it that aren't jointed to it are left out.
+   This is on purpose, for fixtures, ground planes and environment parts.</p>
+<div class="fix"><b>Fix</b>: joint the component to the robot, or clear the Root Component selection.</div>
+</section>
+
+<section id="joint-limits">
+<h2>10. Continuous instead of revolute</h2>
+<p><b>Note:</b> <i>revolute joint(s) without limits export as continuous.</i></p>
+<p>A revolute joint with no minimum or maximum limit is exported as <code>continuous</code>, which is right
+   for wheels. For arm joints, enable the limits in the Fusion joint's motion settings. They are exported
+   relative to the current pose.</p>
+</section>
+
+<section id="end-effectors">
+<h2>11. Extra fixed frames</h2>
+<p><b>Note:</b> <i>unused Joint Origin(s) export as fixed frames.</i></p>
+<p>A Joint Origin that isn't part of a joint is exported as a fixed joint plus an empty link, which is useful
+   for tool tips, sensors and cameras.</p>
+<div class="fix"><b>Fix</b>: to skip one, rename it so it ends with <code>_exclude</code> (for example
+   <code>Mount_exclude</code>).</div>
+</section>
+
+<section id="broken-joints">
+<h2>12. Broken or suppressed joints</h2>
+<p>Suppressed joints are skipped and don't weld parts. Joints with broken references (red in the timeline or
+   browser) can't be read and are skipped too. Fix or delete them in Fusion first.</p>
+</section>
+
+<section id="checklist">
+<h2>13. Modelling checklist</h2>
+<ul>
+  <li>One grounded chassis component, or one selected as Root Component.</li>
+  <li>Every moving joint made between two Joint Origins, with the Z axis along the motion.</li>
+  <li>Every static part jointed to the chassis, or in a rigid group with it.</li>
+  <li>Every part that should move jointed to the moving component, or in its rigid group.</li>
+  <li>No rigid joints between the moving and static sides of a mechanism.</li>
+  <li>Pre-flight check shows no warnings, or only ones you have reviewed.</li>
+</ul>
+</section>
+
+<script>
+(function () {
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function render(payload) {
+    var body = document.getElementById('results-body');
+    var data;
+    try { data = typeof payload === 'string' ? JSON.parse(payload) : payload; }
+    catch (e) { return; }
+    if (!data) { return; }
+    var html = '<div style="margin:4px 0 6px;">' + esc(data.summary || '') + '</div>';
+    (data.issues || []).forEach(function (it) {
+      var items = it.items || [];
+      var shown = items.slice(0, 8).map(esc).join(', ');
+      if (items.length > 8) { shown += ' (+' + (items.length - 8) + ' more)'; }
+      html += '<div class="issue">' +
+        '<span class="sev ' + esc(it.severity) + '">' + esc(it.severity.toUpperCase()) + '</span>' +
+        '<a href="#' + esc(it.anchor) + '">' + esc(it.title) + '</a>' +
+        '<div class="detail">' + esc(it.detail) + '</div>' +
+        (shown ? '<div class="items">' + shown + '</div>' : '') +
+        '</div>';
+    });
+    body.className = '';
+    body.innerHTML = html;
+  }
+
+  window.fusionJavaScriptHandler = {
+    handle: function (action, data) {
+      try {
+        if (action === 'issues') { render(data); }
+        else if (action === 'scrollTo' && data) {
+          var el = document.getElementById(data);
+          if (el) { el.scrollIntoView(); }
+        }
+      } catch (e) { return 'ERROR: ' + e; }
+      return 'OK';
+    }
+  };
+
+  // Ask the add-in for the latest results once the Fusion bridge is available.
+  var tries = 0;
+  function requestResults() {
+    if (window.adsk && typeof window.adsk.fusionSendData === 'function') {
+      try { window.adsk.fusionSendData('ready', ''); } catch (e) {}
+    } else if (tries++ < 50) {
+      setTimeout(requestResults, 100);
+    }
+  }
+  window.addEventListener('load', requestResults);
+})();
+</script>
+</body>
+</html>

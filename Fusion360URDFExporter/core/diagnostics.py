@@ -8,7 +8,7 @@ import os
 import traceback
 
 
-def generate_diagnostic_report(design, root_occ_selected, walker, resolver, analyzer, builder, output_dir):
+def generate_diagnostic_report(design, root_occ_selected, walker, resolver, analyzer, builder, output_dir, preflight_result=None):
     """Generate a comprehensive diagnostic report of the assembly and export pipeline."""
     lines = []
     lines.append("=" * 70)
@@ -41,7 +41,8 @@ def generate_diagnostic_report(design, root_occ_selected, walker, resolver, anal
                 occ_name = node.name
                 comp_name = getattr(node.component, 'name', 'None')
                 body_names = [getattr(b, 'name', 'unnamed') for b in node.bodies]
-                merged_str = f" [MERGED into parent]" if node.is_merged else ""
+                target = getattr(node, 'merged_into', None)
+                merged_str = (f" [MERGED into '{target.full_path}']" if target is not None else " [MERGED]") if node.is_merged else ""
                 lines.append(f"{indent}- Node: '{occ_name}' (Path: '{path}') | Comp: '{comp_name}'{merged_str}")
                 lines.append(f"{indent}  Bodies ({len(body_names)}): {', '.join(body_names) if body_names else 'None'}")
                 child_count = len(node.children)
@@ -111,6 +112,14 @@ def generate_diagnostic_report(design, root_occ_selected, walker, resolver, anal
                 lines.append(f"  Origin XYZ:  {j.origin_xyz}")
                 lines.append(f"  Origin RPY:  {j.origin_rpy}")
                 lines.append(f"  Axis:        {j.axis}")
+        lines.append("")
+
+        # 6. Pre-flight check findings
+        lines.append("--- 6. PRE-FLIGHT CHECK ---")
+        if preflight_result is not None:
+            lines.append(preflight_result.to_text())
+        else:
+            lines.append("Pre-flight check not available.")
         lines.append("")
         lines.append("=" * 70)
         lines.append("END OF DIAGNOSTIC REPORT")

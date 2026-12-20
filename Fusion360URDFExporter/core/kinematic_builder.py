@@ -14,6 +14,7 @@ from .transform_utils import (
     pure_matrix_invert,
     pure_matrix_multiply,
     pure_matrix_to_rpy,
+    get_world_transform_as_list,
     IDENTITY_16
 )
 
@@ -57,6 +58,14 @@ class URDFJoint:
         return f"<URDFJoint '{self.name}' ({self.joint_type}): {self.parent_link} -> {self.child_link}>"
 
 
+class _AttachmentInfo:
+    """Minimal joint info for a fixed joint that attaches a detached sub-tree to base_link."""
+    def __init__(self, world_frame_cm):
+        self.world_frame_cm = list(world_frame_cm) if world_frame_cm else list(IDENTITY_16)
+        self.axis = [0.0, 0.0, 1.0]
+        self.child_link_path = None
+
+
 class KinematicTreeBuilder:
     """Builds links and joints, redirects merged references, and applies naming rules."""
     def __init__(self, tree_nodes, joint_infos, base_node=None, base_origin_world_frame=None, naming_pattern=None):
@@ -68,6 +77,11 @@ class KinematicTreeBuilder:
         self.links = []
         self.joints = []
         self._link_map = {}      # path -> URDFLink
+        # Report of structural fixes applied while building (consumed by the pre-flight check)
+        self.attached_roots = []    # link names of detached sub-trees attached to base_link with a fixed joint
+        self.folded_links = []      # (link_name, target_link_name) unjointed links welded into another link
+        self.omitted_links = []     # link names dropped because they are outside the selected root component
+        self.promoted_root = None   # link name promoted to base_link (single detached chain case)
 
     def build(self):
         """Construct links, map joints, and apply naming conventions."""
@@ -207,22 +221,23 @@ class KinematicTreeBuilder:
 
             self.joints.append(joint)
 
-        # Check if base_link participates in joints as parent.
-        # If the user selected a container occurrence (e.g. RobotArm) that holds the links,
-        # but the kinematic joints originate from an inner base part (e.g. Base), promote that part to base_link!
+        # If base_link drives no joint but there is exactly ONE detached chain, the user most likely
+        # selected a container occurrence while the joints start at an inner base part (e.g. RobotArm/Base).
+        # Promote that chain root to base_link and keep base_link's own geometry on it.
         base_link_in_joints = any(j.parent_link == 'base_link' for j in self.joints)
         if not base_link_in_joints and self.joints:
-            child_link_names = {j.child_link for j in self.joints}
-            root_candidates = [j.parent_link for j in self.joints if j.parent_link not in child_link_names]
-            if root_candidates:
-                true_root_name = root_candidates[0]
-                true_root_link = next((l for l in self.links if l.name == true_root_name), None)
+            candidates = self._detached_root_names()
+            if len(candidates) == 1:
+                true_root_link = next((l for l in self.links if l.name == candidates[0]), None)
                 base_link_obj = next((l for l in self.links if l.name == 'base_link'), None)
                 if true_root_link and base_link_obj:
-                    # Inherit base_origin_world_frame if set
                     if self.base_origin_world_frame:
                         true_root_link.frame_world_transform = list(self.base_origin_world_frame)
+                    for b in base_link_obj.bodies:
+                        if b not in true_root_link.bodies:
+                            true_root_link.bodies.append(b)
                     old_name = true_root_link.name
+                    self.promoted_root = old_name
                     true_root_link.name = 'base_link'
                     for j in self.joints:
                         if j.parent_link == old_name:
@@ -234,48 +249,115 @@ class KinematicTreeBuilder:
                             self._link_map[p] = true_root_link
                     self.links = [l for l in self.links if l != base_link_obj]
 
+        # A URDF must be a single tree. Any remaining sub-tree that is not reachable from base_link
+        # (e.g. several wheel modules whose mounts are not jointed to the chassis) is attached to
+        # base_link with a fixed joint at its current position instead of becoming an extra root.
+        self._attach_detached_roots()
+
         # Propagate kinematic frames and compute relative joint origins
         self._compute_kinematic_frames()
 
         # Any link (other than base_link) not connected by a joint must NOT be
-        # included in the joint chain/tree; instead, merge its geometry into its parent link
+        # included in the joint chain/tree; instead, merge its geometry into the nearest
+        # connected ancestor link (following rigid merges, not just the browser tree).
         connected_link_names = {j.child_link for j in self.joints} | {j.parent_link for j in self.joints}
+        connected_link_names.add('base_link')
         links_to_remove = set()
 
         for link in list(self.links):
-            if link.name == 'base_link' or link.name in connected_link_names:
+            if link.name in connected_link_names or getattr(link, 'is_virtual', False):
                 continue
 
             orig_path = None
             for p, l in self._link_map.items():
-                if l == link:
+                if l == link and p in self.nodes:
                     orig_path = p
                     break
 
             target_link = None
-            if orig_path and orig_path in self.nodes:
+            outside_base = False
+            if orig_path:
                 node = self.nodes[orig_path]
-                parent_node = node.parent
-                while parent_node and parent_node.is_merged:
-                    parent_node = parent_node.parent
-
-                if parent_node:
+                curr = node.parent
+                visited = set()
+                while curr is not None and curr not in visited:
+                    visited.add(curr)
                     # If base_node is a specific occurrence (not root), do not merge top-level root siblings into base_link!
-                    if parent_node.full_path == 'root' and self.base_node and self.base_node.full_path != 'root':
-                        target_link = None
-                    else:
-                        target_link = self._link_map.get(parent_node.full_path)
+                    if curr.full_path == 'root' and self.base_node and self.base_node.full_path != 'root':
+                        outside_base = True
+                        break
+                    surv = self._resolve_unmerged_node(curr.full_path) or curr
+                    if surv.full_path == 'root' and self.base_node and self.base_node.full_path != 'root':
+                        outside_base = True
+                        break
+                    cand = self._link_map.get(surv.full_path)
+                    if cand and cand != link and cand.name in connected_link_names and cand in self.links:
+                        target_link = cand
+                        break
+                    curr = surv.parent if surv is not None else None
 
-            if target_link and target_link != link and (target_link.name == 'base_link' or target_link.name in connected_link_names):
+            if target_link is not None:
                 for b in link.bodies:
                     if b not in target_link.bodies:
                         target_link.bodies.append(b)
                 links_to_remove.add(link)
-            elif target_link is None:
+                if link.bodies:
+                    # Empty containers (sub-assembly occurrences, sketch-only components) are not worth reporting
+                    self.folded_links.append((link.name, target_link.name))
+            else:
                 # Disconnected component without parent in the kinematic tree: omit from URDF links
                 links_to_remove.add(link)
+                if outside_base or link.bodies:
+                    self.omitted_links.append(link.name)
 
         self.links = [l for l in self.links if l not in links_to_remove]
+
+    def _detached_root_names(self):
+        """Names of links that drive joints but are not reachable from base_link."""
+        children = {j.child_link for j in self.joints}
+        reachable = {'base_link'}
+        changed = True
+        while changed:
+            changed = False
+            for j in self.joints:
+                if j.parent_link in reachable and j.child_link not in reachable:
+                    reachable.add(j.child_link)
+                    changed = True
+        names = []
+        for j in self.joints:
+            if j.parent_link not in children and j.parent_link not in reachable and j.parent_link not in names:
+                names.append(j.parent_link)
+        return names
+
+    def _attach_detached_roots(self):
+        if not any(l.name == 'base_link' for l in self.links):
+            return
+        for root_name in self._detached_root_names():
+            link = next((l for l in self.links if l.name == root_name), None)
+            if link is None:
+                continue
+            node = None
+            for p, l in self._link_map.items():
+                if l == link and p in self.nodes:
+                    node = self.nodes[p]
+                    break
+            if link.frame_world_transform is None:
+                occ = getattr(node, 'occurrence', None) if node else None
+                try:
+                    link.frame_world_transform = list(get_world_transform_as_list(occ)) if occ is not None else list(IDENTITY_16)
+                except Exception:
+                    link.frame_world_transform = list(IDENTITY_16)
+
+            stem = link.name[:-5] if link.name.endswith('_link') else link.name
+            joint = URDFJoint(name=f"{stem}_fixed_joint", joint_type='fixed')
+            joint.parent_link = 'base_link'
+            joint.child_link = link.name
+            joint.depth = node.depth if node else 1
+            joint.limits = {}
+            joint.is_attachment = True
+            joint._joint_info = _AttachmentInfo(link.frame_world_transform)
+            self.joints.append(joint)
+            self.attached_roots.append(link.name)
 
     def _resolve_unmerged_node(self, path):
         """Follow merged relationships to find the surviving parent OccurrenceNode."""
@@ -289,12 +371,18 @@ class KinematicTreeBuilder:
         if self.base_node and (path == 'root' or node == self.base_node):
             return self.base_node
 
+        # Follow the rigid merge target recorded by RigidGroupResolver. Only fall back to the
+        # occurrence-tree parent when no target is known (nodes merged without the resolver).
         visited = set()
-        while node.is_merged and node.parent is not None:
-            if node in visited:
-                break
+        while node.is_merged and node not in visited:
             visited.add(node)
-            node = node.parent
+            target = getattr(node, 'merged_into', None)
+            if target is not None:
+                node = target
+            elif node.parent is not None:
+                node = node.parent
+            else:
+                break
 
         if self.base_node and (node == self.base_node or node.full_path == 'root'):
             return self.base_node
@@ -347,6 +435,10 @@ class KinematicTreeBuilder:
             return self._clean_branch_name(branch_node.name)
         return self._clean_branch_name(joint.child_link)
 
+    @staticmethod
+    def _keeps_own_name(joint):
+        return getattr(joint, 'is_end_effector', False) or getattr(joint, 'is_attachment', False)
+
     def _apply_naming_convention(self):
         """Apply joint naming convention indicating chain, level, and branch."""
         if not self.joints:
@@ -369,8 +461,8 @@ class KinematicTreeBuilder:
         # -------------------------------------------------------------
         # 1. Topological Chain & Level Discovery
         # -------------------------------------------------------------
-        kinematic_joints = [j for j in self.joints if not getattr(j, 'is_end_effector', False)]
-        ee_joints = [j for j in self.joints if getattr(j, 'is_end_effector', False)]
+        kinematic_joints = [j for j in self.joints if not self._keeps_own_name(j)]
+        ee_joints = [j for j in self.joints if self._keeps_own_name(j)]
 
         children_joints = {}
         for j in kinematic_joints:
@@ -502,8 +594,8 @@ class KinematicTreeBuilder:
 
     def _apply_legacy_naming_convention(self):
         """Legacy sequential naming by child link depth: revolute_1, revolute_2, revolute_1A, etc."""
-        kinematic_joints = [j for j in self.joints if not getattr(j, 'is_end_effector', False)]
-        ee_joints = [j for j in self.joints if getattr(j, 'is_end_effector', False)]
+        kinematic_joints = [j for j in self.joints if not self._keeps_own_name(j)]
+        ee_joints = [j for j in self.joints if self._keeps_own_name(j)]
 
         depth_groups = {}
         for joint in kinematic_joints:

@@ -22,6 +22,10 @@ class RigidGroupResolver:
         # merge_targets: child_path -> target_parent_path
         self.merge_map = {}
         self.merge_log = []
+        # Rigid-joint merges that were blocked and are retried in the opposite direction
+        self._pending_reversals = []   # (blocked_child_path, other_path, reason)
+        self.reversed_merges = []      # (merged_path, into_path) merges applied in reverse direction
+        self.unresolved_blocks = []    # (blocked_child_path, other_path, reason) that could not be resolved
 
     def _is_descendant_of(self, child_path, ancestor_path):
         """Check if child_path is a strict descendant of ancestor_path in the tree."""
@@ -89,6 +93,7 @@ class RigidGroupResolver:
         """Identify all rigid relationships and perform merges."""
         self._find_rigid_groups()
         self._find_rigid_joints()
+        self._process_reversals()
         self._apply_merges()
 
     def _resolve_occ_path(self, occ, parent_node_path=None):
@@ -248,8 +253,13 @@ class RigidGroupResolver:
                         members.append(ep)
 
             # Target to merge into:
-            # If rigid group is defined in a specific parent component, merge children into it
-            if owner_path and owner_path in self.nodes and owner_path != 'root':
+            # 1. If a member is a moving kinematic link (child of a motion joint), the whole group
+            #    moves with it, so every member merges into that link (e.g. a hub motor rotor group).
+            protected_members = [m for m in members if m in self.protected_paths]
+            if protected_members:
+                target_path = min(protected_members, key=lambda p: self.nodes[p].depth)
+            # 2. If rigid group is defined in a specific parent component, merge children into it
+            elif owner_path and owner_path in self.nodes and owner_path != 'root':
                 target_path = owner_path
             else:
                 if self.base_node_path and self.base_node_path in members:
@@ -378,31 +388,69 @@ class RigidGroupResolver:
 
             if node_one and node_two:
                 # Merge the deeper component into the higher component (highest level possible)
-                if node_one.depth > node_two.depth:
-                    self._register_merge(child_path=path_one, parent_path=path_two)
-                elif node_two.depth > node_one.depth:
-                    self._register_merge(child_path=path_two, parent_path=path_one)
+                if node_two.depth > node_one.depth:
+                    child_path, parent_path = path_two, path_one
                 else:
-                    self._register_merge(child_path=path_one, parent_path=path_two)
+                    child_path, parent_path = path_one, path_two
+                status = self._register_merge(child_path=child_path, parent_path=parent_path)
+                if status in ('blocked_kinematic', 'blocked_base'):
+                    # Retry the other way round once all direct merges are known
+                    # (e.g. a tire rigidly jointed to a rotating hub must join the hub's link).
+                    self._pending_reversals.append((child_path, parent_path, status))
+
+    def _process_reversals(self):
+        """Retry blocked rigid-joint merges in the opposite direction.
+
+        A rigid joint between a moving link (e.g. a wheel hub) and a part that is otherwise
+        unconstrained (e.g. the tire) should put that part into the moving link, not leave it
+        behind as a separate static link.
+        """
+        for blocked_child, other, reason in self._pending_reversals:
+            if other == 'root' or other not in self.nodes or blocked_child not in self.nodes:
+                self.unresolved_blocks.append((blocked_child, other, reason))
+                continue
+            if other in self.merge_map:
+                # The other part is already welded elsewhere: a genuine conflict
+                self.unresolved_blocks.append((blocked_child, other, reason))
+                self.merge_log.append(
+                    f"[CONFLICT] '{other}' is rigidly attached to '{blocked_child}' but already merged into "
+                    f"'{self._get_ultimate_target(other)}'"
+                )
+                continue
+            if self._is_descendant_of(blocked_child, other):
+                # Never pull a container occurrence into one of its own children
+                self.unresolved_blocks.append((blocked_child, other, reason))
+                continue
+            if self._get_ultimate_target(blocked_child) == other:
+                continue
+            status = self._register_merge(child_path=other, parent_path=blocked_child)
+            if status == 'merged':
+                self.reversed_merges.append((other, blocked_child))
+                self.merge_log.append(f"[REVERSED] '{other}' merged into '{blocked_child}' instead")
+            else:
+                self.unresolved_blocks.append((blocked_child, other, reason))
 
     def _register_merge(self, child_path, parent_path):
-        """Record a child -> parent merge relationship."""
+        """Record a child -> parent merge relationship.
+
+        Returns 'merged', 'blocked_base', 'blocked_kinematic', 'blocked_root' or 'noop'.
+        """
         if child_path == parent_path:
-            return
+            return 'noop'
 
         # 1. Base node must never be merged into root or any other node
         if self.base_node_path and child_path == self.base_node_path:
             self.merge_log.append(
                 f"[BLOCKED] Base node '{child_path}' cannot be merged into '{parent_path}'"
             )
-            return
+            return 'blocked_base'
 
         # 2. Moving kinematic child links and their descendants must not merge across joint boundaries
         if self._crosses_kinematic_boundary(child_path, parent_path):
             self.merge_log.append(
                 f"[BLOCKED] Kinematic boundary: '{child_path}' cannot merge into '{parent_path}'"
             )
-            return
+            return 'blocked_kinematic'
 
         # 3. If parent_path is 'root' but a custom base_node exists:
         # Descendants of base_node should merge into base_node, not into 'root'
@@ -413,10 +461,11 @@ class RigidGroupResolver:
                 self.merge_log.append(
                     f"[BLOCKED] Sibling/unrelated node '{child_path}' cannot merge into 'root' when custom base_node is set"
                 )
-                return
+                return 'blocked_root'
 
         self.merge_map[child_path] = parent_path
         self.merge_log.append(f"[MERGED] '{child_path}' -> '{parent_path}'")
+        return 'merged'
 
     def _get_ultimate_target(self, path):
         """Resolve transitive merges (A -> B -> C => C). Avoid cycles."""
@@ -455,6 +504,10 @@ class RigidGroupResolver:
                 continue
 
             child_node.is_merged = True
+            try:
+                child_node.merged_into = target_node
+            except Exception:
+                pass
             if child_node not in target_node.merged_children:
                 target_node.merged_children.append(child_node)
 

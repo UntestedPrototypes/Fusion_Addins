@@ -17,6 +17,7 @@ class OccurrenceNode:
         self.depth = depth
         self.bodies = []
         self.is_merged = False
+        self.merged_into = None  # OccurrenceNode this node's bodies were merged into (set by RigidGroupResolver)
         self.merged_children = []
 
         if occurrence is not None:

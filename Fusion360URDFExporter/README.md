@@ -72,7 +72,10 @@ Fusion360URDFExporter/
 │   ├── mesh_exporter.py             # Binary STL exporter
 │   ├── inertial_calc.py             # Mass & inertia tensor aggregation
 │   ├── urdf_writer.py               # Schema-compliant XML generator
+│   ├── preflight.py                 # Pre-flight check: warnings before export
 │   └── transform_utils.py           # Matrix3D and RPY orientation utilities
+├── guide/
+│   └── troubleshooting.html         # Troubleshooting guide (opens as a separate window)
 ├── resources/                       # UI button icons (16x16, 32x32, 64x64)
 └── tests/                           # Unit and integration test suite
 ```
@@ -162,7 +165,13 @@ To ensure smooth and accurate URDF generation, follow these modeling conventions
    - **Joint Naming Convention**: Select preset or enter custom naming template.
    - **Skip Invisible Meshes**: Checked by default for fast kinematic testing.
    - **Open in Explorer**: Automatically opens the exported folder when complete.
-5. Click **OK**.
+   - **Pre-flight Check**: Runs when the dialog opens and lists potential issues, such as moving joints
+     that are ignored, wheel modules not connected to the base, or parts without joints welded to
+     `base_link`. Click **Run Pre-flight Check** after changing the Root Component or Base Origin.
+   - **Troubleshooting Guide...**: Opens the guide in a separate window, with the latest check results
+     linked to the section that explains each issue and its fix.
+5. Click **OK**. If the check finds errors, you are asked whether to export anyway. Warnings are listed in
+   the final summary and in `urdf_export_diagnostics.txt`.
 6. The exporter will generate:
    ```
    <Export Directory>/<RobotName>/
@@ -180,6 +189,8 @@ To ensure smooth and accurate URDF generation, follow these modeling conventions
 
 Run the test suite using Python:
 ```bash
-python -m unittest discover -s tests -v
+PYTHONPATH=. python -m unittest discover -s tests -v
 ```
-All 51 automated unit and integration tests validate naming conventions, rigid group merging, RPY matrix math, binary STL generation, end-effector export, and end-to-end XML generation.
+Run it from the add-in folder. In PowerShell: `$env:PYTHONPATH='.'; python -m unittest discover -s tests -v`.
+
+All 67 automated unit and integration tests validate naming conventions, rigid group merging, RPY matrix math, binary STL generation, end-effector export, and end-to-end XML generation.
