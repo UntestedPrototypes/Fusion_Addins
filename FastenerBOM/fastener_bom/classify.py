@@ -168,6 +168,76 @@ def classify(name, part_number='', description=''):
     return None
 
 
+# Head type of a screw / style of a nut: (label, pattern), first match wins.
+# Words come before standard numbers; more specific heads before general ones.
+_STYLES = {
+    SCREW: [
+        ('Set screw', r'\bset ?screw|\bgrub ?screw|\bmadenschraube|\bgewindestift|' +
+                      _STD('ISO 4026', 'ISO 4027', 'ISO 4028', 'ISO 4029', 'DIN 913', 'DIN 914',
+                           'DIN 915', 'DIN 916')),
+        ('Threaded rod', r'threaded rod|\bgewindestange|\bstud\b|' + _STD('DIN 975', 'DIN 976')),
+        ('Shoulder', r'\bshoulder|' + _STD('ISO 7379')),
+        ('Button', r'\bbutton|\bBHCS\b|\bBHSBHCS\b|\blinsenkopf|\bflachkopf|' +
+                   _STD('ISO 7380', 'DIN 7380', 'ASME B18.3.4', 'ANSI B18.3.4')),
+        ('Countersunk', r'\bcounter ?sunk|\bflat head|\bFHCS\b|\bsenkkopf|\bsenkschraube|' +
+                        _STD('ISO 10642', 'DIN 7991', 'ISO 7046', 'ISO 7047', 'ISO 2009',
+                             'ISO 2010', 'ISO 14581', 'ISO 14584', 'ISO 15065', 'DIN 963',
+                             'DIN 964', 'DIN 965', 'DIN 966', 'DIN 7982', 'DIN 7983',
+                             'ASME B18.3.5', 'ANSI B18.3.5')),
+        ('Socket head', r'\bsocket head|\bcap screw|\bSHCS\b|\bzylinderkopf|\binnensechskant|' +
+                        _STD('ISO 4762', 'DIN 912', 'ISO 21269', 'ASME B18.3', 'ANSI B18.3')),
+        ('Low socket head', _STD('DIN 7984', 'DIN 6912')),
+        ('Flange', r'\bflange|\bflansch|' + _STD('ISO 4162', 'ISO 15071', 'ISO 15072', 'DIN 6921')),
+        ('Hex', r'\bhex(?:agon)? (?:head|bolt|screw)|\bsechskantschraube|' +
+                _STD('ISO 4014', 'ISO 4017', 'ISO 4018', 'ISO 8676', 'ISO 8765', 'DIN 931',
+                     'DIN 933', 'DIN 558', 'DIN 960', 'DIN 961')),
+        ('Pan head', r'\bpan head|\bpan\b|\bflachrundkopf|' +
+                     _STD('ISO 7045', 'ISO 14583', 'ISO 1580', 'DIN 7985', 'DIN 7981', 'DIN 85')),
+        ('Cheese head', r'\bcheese|' + _STD('ISO 1207', 'ISO 14580', 'ISO 14579', 'DIN 84')),
+        ('Thumb screw', r'\bthumb ?screw|\brändelschraube|' + _STD('DIN 464', 'DIN 653')),
+        ('Socket head', r'\bsocket\b|\ballen\b'),
+        ('Hex', r'\bhex\b|\bhexagon\b'),
+    ],
+    NUT: [
+        ('Nyloc', r'\bnyloc|\bnylon insert|\bnon-?metallic insert|\bprevailing torque|'
+                  r'\bself-?locking|\bstoppmutter|\bsicherungsmutter|' +
+                  _STD('DIN 985', 'DIN 982', 'DIN 6924', 'ISO 10511', 'ISO 7040', 'ISO 10512')),
+        ('All-metal lock', _STD('DIN 980', 'ISO 7042', 'ISO 7719')),
+        ('Flange', r'\bflange|\bflansch|' + _STD('DIN 6923', 'DIN 6926', 'DIN 6927', 'ISO 4161',
+                                                 'ISO 10663', 'ISO 12125', 'ISO 12126')),
+        ('Thin / jam', r'\bthin\b|\bjam\b|\blow\b|\bflach|' + _STD('DIN 439', 'DIN 936', 'ISO 4035',
+                                                                    'ISO 4036', 'ISO 8675')),
+        ('Square', r'\bsquare|\bvierkant|' + _STD('DIN 557', 'DIN 562')),
+        ('Cap / dome', r'\bcap nut|\bacorn|\bdome|\bhutmutter|' + _STD('DIN 1587', 'DIN 917')),
+        ('Wing', r'\bwing|\bflügel|' + _STD('DIN 315')),
+        ('T-nut', r'\bt-?nut|\bt-slot|\bnutenstein|' + _STD('DIN 508')),
+        ('Coupling', r'\bcoupling|\blong nut|\bverbindungsmutter|' + _STD('DIN 6334')),
+        ('Hex', r'\bhex|\bsechskant|' + _STD('DIN 934', 'ISO 4032', 'ISO 4033', 'ISO 4034',
+                                             'ISO 8673', 'ISO 8674')),
+    ],
+}
+_STYLES = {k: [(label, re.compile(p, re.I)) for label, p in v] for k, v in _STYLES.items()}
+
+STYLE_CHECKS = [
+    (f'{SCREW} head', ', '.join(dict.fromkeys(l for l, _ in _STYLES[SCREW]))),
+    (f'{NUT} style', ', '.join(dict.fromkeys(l for l, _ in _STYLES[NUT]))),
+]
+
+
+def style_of(kind, name, part_number='', description=''):
+    """Head type of a screw ('Socket head', 'Button', 'Countersunk', ...) or
+    style of a nut ('Hex', 'Nyloc', 'Flange', ...); '' when unknown or for
+    other types."""
+    rules = _STYLES.get(kind)
+    if not rules:
+        return ''
+    text = _text(name, part_number, description)
+    for label, rx in rules:
+        if rx.search(text):
+            return label
+    return ''
+
+
 def _norm_metric(s):
     s = re.sub(r'\s*[xX×]\s*', 'x', s.strip())
     return 'M' + s[1:].replace(',', '.')

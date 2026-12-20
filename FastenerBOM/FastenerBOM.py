@@ -1,5 +1,5 @@
 """
-FastenerBOM v1.2
+FastenerBOM v1.4
 
 Goes through every component of the active design, finds the fasteners
 (screws, nuts, washers, inserts, standoffs, pins, retaining rings, rivets) and
@@ -68,12 +68,17 @@ def _checks_html():
              'Checked from top to bottom: the first match sets the type. '
              'Corrections saved with <b>Correct detection</b> come before all of these.', '']
     lines += [f'<b>{_esc(kind)}:</b> {_esc(words)}' for kind, words in C.CHECKS]
+    lines += ['', 'The <b>head type</b> of a screw and <b>style</b> of a nut are read from the '
+              'same text, by words (socket head, button, countersunk, nyloc...) and standard '
+              'numbers (ISO 4762 = socket head, ISO 7380 = button, DIN 7991 = countersunk, '
+              'DIN 985 = nyloc...). First match in this order:']
+    lines += [f'<b>{_esc(kind)}:</b> {_esc(words)}' for kind, words in C.STYLE_CHECKS]
     lines += ['', '<b>Size</b> is read from the same text: bearing code, M-thread '
               '(M3x10), imperial thread (#4-40), dimensions (3x10) or a mm value (3 mm).',
               'Not checked: shape, size of the body, material, threads or holes.']
     return '<br>'.join(lines)
 
-COLUMNS = ['Qty', 'Type', 'Size', 'Description']   # the CSV adds part number, used in
+COLUMNS = ['Qty', 'Type', 'Head / style', 'Size', 'Description']   # the CSV adds part number, used in
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +189,7 @@ def collect(design, overrides, visible_only, deep=False):
                 r = rows[key] = {
                     'qty': 0, 'type': kind, 'comp': comp, 'name': name,
                     'size': C.size_of(kind, name, pn, desc),
+                    'style': C.style_of(kind, name, pn, desc),
                     'description': C.clean_name(name),
                     'used_in': {}, 'occs': [],
                 }
@@ -192,7 +198,7 @@ def collect(design, overrides, visible_only, deep=False):
             r['used_in'][parent] = r['used_in'].get(parent, 0) + 1
 
     order = {t: i for i, t in enumerate(C.TYPES)}
-    return sorted(rows.values(), key=lambda r: (order.get(r['type'], 99),
+    return sorted(rows.values(), key=lambda r: (order.get(r['type'], 99), not r['style'], r['style'],
                                                 _natural(r['size']), r['description'].lower()))
 
 
@@ -209,10 +215,10 @@ def write_csv(path, rows, doc_name):
         w.writerow(['Item'] + COLUMNS + ['Part number', 'Used in'])
         for i, r in enumerate(rows, 1):
             pn = C.useful_part_number(r['name'], _texts(r['comp'], r['name'])[0])
-            w.writerow([i, r['qty'], r['type'], r['size'], r['description'],
+            w.writerow([i, r['qty'], r['type'], r['style'], r['size'], r['description'],
                         pn, _used_in_text(r)])
         w.writerow([])
-        w.writerow(['', sum(r['qty'] for r in rows), 'Total', '', doc_name])
+        w.writerow(['', sum(r['qty'] for r in rows), 'Total', '', '', doc_name])
 
 
 # ---------------------------------------------------------------------------
@@ -242,29 +248,47 @@ def _refresh(inputs):
     for col, title in enumerate(COLUMNS):
         cell(0, col, title, bold=True)
     for i, r in enumerate(rows, 1):
-        for col, text in enumerate([str(r['qty']), r['type'], r['size'], r['description']]):
+        for col, text in enumerate([str(r['qty']), r['type'], r['style'], r['size'],
+                                    r['description']]):
             cell(i, col, text)
 
     total = sum(r['qty'] for r in rows)
-    inputs.itemById(ID_TOTAL).formattedText = (
-        f'<b>{total}</b> fasteners and bearings in <b>{len(rows)}</b> lines'
+    _state['total_text'] = (
+        f'<b>{total}</b> fasteners and bearings in <b>{len(rows)}</b> lines. '
+        'Click a row to highlight its parts.'
         if rows else 'No fasteners or bearings found. Mark them below if they were missed.')
+    inputs.itemById(ID_TOTAL).formattedText = _state['total_text']
 
 
-def _highlight_row(inputs):
+def _clicked_row(table, changed):
+    """Table row of the click. Taken from the clicked cell: when the event
+    comes, table.selectedRow can still be the row selected before."""
+    if changed.id != ID_TABLE:
+        pos = table.getPosition(changed)            # (ok, row, column, rowSpan, columnSpan)
+        if pos and pos[0]:
+            return pos[1]
+    return table.selectedRow
+
+
+def _highlight_row(inputs, changed):
     """Select the instances of the clicked BOM row, which highlights them in
     the viewport (and makes them the target of Correct detection)."""
     table = adsk.core.TableCommandInput.cast(inputs.itemById(ID_TABLE))
-    row = table.selectedRow - 1                     # row 0 is the header
-    if row == _state.get('shown_row'):
-        return
-    _state['shown_row'] = row
+    row = _clicked_row(table, changed) - 1          # row 0 is the header
+    rows = _state.get('rows', [])
     sel = inputs.itemById(ID_SEL)
     sel.clearSelection()
-    rows = _state.get('rows', [])
+    _state['shown_row'] = row
     if 0 <= row < len(rows):
-        for occ in rows[row]['occs']:
-            sel.addSelection(occ)                   # fails quietly for hidden parts
+        r = rows[row]
+        added = sum(1 for occ in r['occs'] if sel.addSelection(occ))   # hidden parts fail
+        hidden = len(r['occs']) - added
+        note = f' ({hidden} hidden, not shown)' if hidden else ''
+        inputs.itemById(ID_TOTAL).formattedText = (
+            f'{_state["total_text"]}<br>Highlighted: <b>{r["qty"]} × '
+            f'{_esc(" ".join(x for x in (r["style"], r["type"], r["size"]) if x))}</b>{note}')
+    else:
+        inputs.itemById(ID_TOTAL).formattedText = _state['total_text']
 
 
 class InputChangedHandler(adsk.core.InputChangedEventHandler):
@@ -276,7 +300,7 @@ class InputChangedHandler(adsk.core.InputChangedEventHandler):
             if changed.id in (ID_VISIBLE, ID_DEEP):
                 _refresh(inputs)
             elif changed.id == ID_TABLE or changed.id.startswith('fb_c'):
-                _highlight_row(inputs)
+                _highlight_row(inputs, changed)
             elif changed.id == ID_APPLY:
                 sel  = inputs.itemById(ID_SEL)
                 kind = inputs.itemById(ID_AS).selectedItem.name
@@ -354,11 +378,11 @@ class CreatedHandler(adsk.core.CommandCreatedEventHandler):
             deep.tooltip = ('Fusion needs about 1 s per component to return these. The first run '
                             'on a large design can take minutes; after that they are remembered '
                             'until Fusion is closed.')
-            table = inputs.addTableCommandInput(ID_TABLE, 'BOM', len(COLUMNS), '1:3:3:10')
+            table = inputs.addTableCommandInput(ID_TABLE, 'BOM', len(COLUMNS), '1:3:3:2:9')
             table.maximumVisibleRows = 16
             table.minimumVisibleRows = 6
             table.columnSpacing = 2
-            inputs.addTextBoxCommandInput(ID_TOTAL, '', '', 1, True).isFullWidth = True
+            inputs.addTextBoxCommandInput(ID_TOTAL, '', '', 2, True).isFullWidth = True
             sel = inputs.addSelectionInput(
                 ID_SEL, 'Selected',
                 'Click a row above to highlight its parts, or select components to correct')

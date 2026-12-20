@@ -4,7 +4,7 @@
   "id": "FastenerBOMAddin",
   "author": "UntestedPrototypes",
   "description": { "": "Lists all fasteners and bearings used in the design as a BOM (quantity per type and size) and saves it as CSV" },
-  "version": "1.2.0",
+  "version": "1.4.0",
   "runOnStartup": false,
   "supportedOS": "windows|mac"
 }
